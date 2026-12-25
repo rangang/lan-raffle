@@ -19,12 +19,24 @@ def ensure_high_file_descriptor_limit(target_soft_limit: int = 65535) -> Tuple[i
     import resource
 
     soft_limit, hard_limit = resource.getrlimit(resource.RLIMIT_NOFILE)
-    desired_soft = min(target_soft_limit, hard_limit) if hard_limit > 0 else target_soft_limit
-    if soft_limit < desired_soft:
+    has_finite_hard = hard_limit != resource.RLIM_INFINITY and hard_limit > 0
+    desired_soft = min(target_soft_limit, hard_limit) if has_finite_hard else target_soft_limit
+
+    # NOTE: macOS 默认 hard_limit 常为 RLIM_INFINITY，但内核 kern.maxfilesperproc 可能低于 65535，
+    # 按降级阶梯依次尝试提权，避免单次 setrlimit 抛 ValueError 后停留在 256 句柄
+    candidates: list[int] = []
+    for raw_candidate in (desired_soft, 10240, 4096):
+        capped = min(raw_candidate, hard_limit) if has_finite_hard else raw_candidate
+        if capped > soft_limit and capped not in candidates:
+            candidates.append(capped)
+    candidates.sort(reverse=True)
+
+    for candidate in candidates:
         try:
-            resource.setrlimit(resource.RLIMIT_NOFILE, (desired_soft, hard_limit))
+            resource.setrlimit(resource.RLIMIT_NOFILE, (candidate, hard_limit))
             soft_limit, hard_limit = resource.getrlimit(resource.RLIMIT_NOFILE)
             logger.info("Raised RLIMIT_NOFILE soft limit to %d (hard=%d)", soft_limit, hard_limit)
+            break
         except (ValueError, OSError) as exc:
-            logger.warning("Could not raise RLIMIT_NOFILE to %d: %s", desired_soft, exc)
+            logger.warning("Could not raise RLIMIT_NOFILE to %d: %s", candidate, exc)
     return (soft_limit, hard_limit)

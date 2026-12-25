@@ -67,18 +67,19 @@ def list_lan_interfaces() -> List[NetworkInterfaceInfo]:
                 continue
             try:
                 ip_obj = ipaddress.IPv4Address(snic.address)
-            except ipaddress.AddressValueError:
+                if ip_obj.is_loopback or ip_obj.is_link_local:
+                    continue
+                network = ipaddress.IPv4Network(f"0.0.0.0/{snic.netmask}", strict=False)
+                usable_hosts = calculate_usable_hosts(snic.netmask)
+            except (ipaddress.AddressValueError, ipaddress.NetmaskValueError, ValueError):
                 continue
-            if ip_obj.is_loopback or ip_obj.is_link_local:
-                continue
-            network = ipaddress.IPv4Network(f"0.0.0.0/{snic.netmask}", strict=False)
             results.append(
                 NetworkInterfaceInfo(
                     name=iface_name,
                     ip=snic.address,
                     netmask=snic.netmask,
                     cidr_prefix=network.prefixlen,
-                    usable_hosts=calculate_usable_hosts(snic.netmask),
+                    usable_hosts=usable_hosts,
                     is_wireless=_guess_is_wireless(iface_name),
                 )
             )

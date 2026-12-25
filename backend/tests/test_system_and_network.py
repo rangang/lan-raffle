@@ -1,5 +1,3 @@
-import pytest
-
 from app.core.sensitive_filter import contains_sensitive_word, mask_identifier, sanitize_plain_text
 from app.core.system_tuning import ensure_high_file_descriptor_limit
 from app.schema.session_schema import NetworkInterfaceInfo
@@ -18,6 +16,11 @@ def test_sensitive_filter_and_identifier_masking() -> None:
     assert sanitize_plain_text("  <b>王小明</b>\x00  ") == "王小明"
     assert mask_identifier("13812345678") == "138****5678"
     assert mask_identifier("EMP9527") == "EM***27"
+    assert mask_identifier("") == ""
+    assert mask_identifier("   ") == ""
+    assert mask_identifier("A") == "A**"
+    assert mask_identifier("AB") == "A**"
+    assert mask_identifier("12345") == "1***5"
 
 
 def test_subnet_capacity_and_500_people_warning() -> None:
