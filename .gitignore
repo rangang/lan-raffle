@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/data/
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# Tauri / Rust
+src-tauri/target/
+
+# OS
+.DS_Store
