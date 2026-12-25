@@ -44,15 +44,16 @@ async def find_preset_whitelist_match(
     identifier_code: str,
 ) -> Optional[Participant]:
     """
-    在提前导入的预设白名单中匹配现场扫码签到的员工/学生
+    在提前导入且尚未绑定设备的预设白名单中精确匹配现场扫码签到的员工/学生
     """
+    # NOTE: 强制精确匹配 identifier_code 并过滤未绑定记录，防止提交空标识码冒领或同名已绑定记录遮挡
     stmt = select(Participant).where(
         Participant.session_id == session_id,
         Participant.source == "preset",
+        Participant.session_token.is_(None),
         Participant.display_name == display_name,
+        Participant.identifier_code == identifier_code,
     )
-    if identifier_code:
-        stmt = stmt.where(Participant.identifier_code == identifier_code)
     res = await db.execute(stmt.limit(1))
     return res.scalar_one_or_none()
 

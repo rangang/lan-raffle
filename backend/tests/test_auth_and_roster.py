@@ -122,6 +122,19 @@ async def test_excel_import_whitelist_activation_and_manual_review(
     assert same_p.id == matched_p.id
     assert token1_again == token1
 
+    # NOTE: 白名单中存在带标识码的"陈语桐 (EMP002)"，提交空标识码不得免审冒领，必须进入待审核队列
+    imposter_p, _ = await roster_service.apply_to_pool(
+        db=db_session,
+        payload=ParticipantApplyRequest(
+            display_name="陈语桐",
+            group_name="产品设计",
+            identifier_code="",
+            entry_pin="8866",
+        ),
+        existing_cookie_token=None,
+    )
+    assert imposter_p.review_status == "pending"
+
     guest_p, _ = await roster_service.apply_to_pool(
         db=db_session,
         payload=ParticipantApplyRequest(
@@ -133,7 +146,7 @@ async def test_excel_import_whitelist_activation_and_manual_review(
         existing_cookie_token=None,
     )
     assert guest_p.review_status == "pending"
-    assert guest_p.lucky_number == "NO.0003"
+    assert guest_p.lucky_number == "NO.0004"
 
     reviewed_count = await roster_service.review_applications(
         db=db_session,
@@ -148,11 +161,11 @@ async def test_excel_import_whitelist_activation_and_manual_review(
     assert len(snapshots) >= 2
 
 
-async def test_import_roster_file_rejects_corrupted_xlsx(
+async def test_import_roster_file_rejects_corrupted_xlsx_and_malformed_csv(
     db_session: AsyncSession,
     test_settings: AppSettings,
 ) -> None:
-    """验证上传损坏的 Excel 文件时抛出明确的中文 ValueError"""
+    """验证上传损坏的 Excel 或含 NUL 字节的畸形 CSV 文件时抛出明确的中文 ValueError"""
     with pytest.raises(ValueError, match="无法解析上传的表格文件"):
         await roster_service.import_roster_file(
             db=db_session,
@@ -161,4 +174,14 @@ async def test_import_roster_file_rejects_corrupted_xlsx(
             admin_token=test_settings.host_admin_token,
             filename="corrupted.xlsx",
             raw_bytes=b"not-a-valid-xlsx-binary-content",
+        )
+
+    with pytest.raises(ValueError, match="无法解析上传的表格文件"):
+        await roster_service.import_roster_file(
+            db=db_session,
+            settings=test_settings,
+            client_host="127.0.0.1",
+            admin_token=test_settings.host_admin_token,
+            filename="malformed.csv",
+            raw_bytes=b"name,group,code\nAlice\x00,Dev,EMP01\n",
         )

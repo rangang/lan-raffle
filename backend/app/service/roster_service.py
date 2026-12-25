@@ -73,18 +73,26 @@ async def import_roster_file(
     rows_to_insert: List[Tuple[str, str, str]] = []
 
     if filename.lower().endswith(".csv"):
-        text = raw_bytes.decode("utf-8-sig", errors="replace")
-        reader = csv.reader(io.StringIO(text))
-        for idx, row in enumerate(reader):
-            if not row:
-                continue
-            first_col = sanitize_plain_text(str(row[0]))
-            if idx == 0 and first_col in {"姓名", "昵称", "name", "display_name"}:
-                continue
-            group_col = sanitize_plain_text(str(row[1])) if len(row) > 1 and row[1] else "默认分组"
-            id_col = sanitize_plain_text(str(row[2])) if len(row) > 2 and row[2] else ""
-            if first_col:
-                rows_to_insert.append((first_col, group_col or "默认分组", id_col))
+        # NOTE: Python 3.11+ 的 csv.reader 不再默认拒绝 NUL 字节，显式拦截以防二进制文件伪装 CSV 导入
+        if b"\x00" in raw_bytes:
+            raise ValueError("无法解析上传的表格文件")
+        try:
+            text = raw_bytes.decode("utf-8-sig", errors="replace")
+            reader = csv.reader(io.StringIO(text))
+            for idx, row in enumerate(reader):
+                if not row:
+                    continue
+                first_col = sanitize_plain_text(str(row[0]))
+                if idx == 0 and first_col.lower() in {"姓名", "昵称", "name", "display_name"}:
+                    continue
+                group_col = (
+                    sanitize_plain_text(str(row[1])) if len(row) > 1 and row[1] else "默认分组"
+                )
+                id_col = sanitize_plain_text(str(row[2])) if len(row) > 2 and row[2] else ""
+                if first_col:
+                    rows_to_insert.append((first_col, group_col or "默认分组", id_col))
+        except csv.Error as exc:
+            raise ValueError("无法解析上传的表格文件") from exc
     else:
         workbook: Optional[openpyxl.Workbook] = None
         try:
@@ -95,7 +103,7 @@ async def import_roster_file(
                     if not row or row[0] is None:
                         continue
                     first_col = sanitize_plain_text(str(row[0]))
-                    if idx == 0 and first_col in {"姓名", "昵称", "name", "display_name"}:
+                    if idx == 0 and first_col.lower() in {"姓名", "昵称", "name", "display_name"}:
                         continue
                     group_col = (
                         sanitize_plain_text(str(row[1]))
@@ -114,6 +122,9 @@ async def import_roster_file(
         finally:
             if workbook is not None:
                 workbook.close()
+
+    if not rows_to_insert:
+        return 0
 
     red_count, blue_count = await participant_repo.count_camps(db, active_session.id)
     default_status = (
@@ -158,12 +169,13 @@ async def apply_to_pool(
     """
     处理手机端主动扫码入池申请（内置 Cookie 设备防重刷、敏感词过滤及三种入池审核流转）
     """
+    active_session = await session_repo.get_or_create_active_session(db)
+
     if existing_cookie_token:
         existing = await participant_repo.find_by_token(db, existing_cookie_token)
-        if existing is not None:
+        if existing is not None and existing.session_id == active_session.id:
             return existing, existing_cookie_token
 
-    active_session = await session_repo.get_or_create_active_session(db)
     if not active_session.allow_join:
         raise ValueError("当前入池通道已关闭")
 
