@@ -1,17 +1,56 @@
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.model.entities import EventSession, GameRound, Participant, PrizeTier, WinRecord
 
+REQUIRED_SNAPSHOT_KEYS = ("sessions", "participants", "prizes", "wins", "rounds")
+
+
+def _format_optional_dt(value: Optional[datetime]) -> Optional[str]:
+    """将可选 datetime 对象格式化为 ISO 8601 字符串"""
+    if value is None:
+        return None
+    return value.isoformat()
+
+
+def _parse_optional_dt(value: Any) -> Optional[datetime]:
+    """将快照中的 ISO 8601 时间字符串反序列化为 datetime 对象"""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return datetime.fromisoformat(value)
+    raise ValueError(f"Invalid datetime value in snapshot: {value!r}")
+
+
+def _with_parsed_timestamps(
+    record: Dict[str, Any],
+    *,
+    has_redeemed_at: bool = False,
+) -> Dict[str, Any]:
+    """复制快照记录字典并将时间字段转换为 datetime 对象"""
+    data = dict(record)
+    if "created_at" in data:
+        parsed_created = _parse_optional_dt(data["created_at"])
+        if parsed_created is None:
+            # NOTE: 若历史快照中 created_at 为空，移除该键以回退到 ORM 默认时间戳
+            data.pop("created_at")
+        else:
+            data["created_at"] = parsed_created
+    if has_redeemed_at and "redeemed_at" in data:
+        data["redeemed_at"] = _parse_optional_dt(data["redeemed_at"])
+    return data
+
 
 async def save_snapshot(db: AsyncSession, snapshot_dir: Path, reason: str) -> Path:
     """
-    导出全量状态到带时间戳的本地 JSON 快照文件，提供现场意外断电双保险恢复能力
+    导出全量状态到带时间戳的本地 JSON 快照文件（采用临时文件原子替换落盘），
+    提供现场意外断电双保险恢复能力
     """
     snapshot_dir.mkdir(parents=True, exist_ok=True)
     sessions = (await db.execute(select(EventSession))).scalars().all()
@@ -33,6 +72,7 @@ async def save_snapshot(db: AsyncSession, snapshot_dir: Path, reason: str) -> Pa
                 "expected_capacity": s.expected_capacity,
                 "allow_join": s.allow_join,
                 "preferred_ip": s.preferred_ip,
+                "created_at": _format_optional_dt(s.created_at),
             }
             for s in sessions
         ],
@@ -49,6 +89,7 @@ async def save_snapshot(db: AsyncSession, snapshot_dir: Path, reason: str) -> Pa
                 "review_status": p.review_status,
                 "session_token": p.session_token,
                 "weight_bonus": p.weight_bonus,
+                "created_at": _format_optional_dt(p.created_at),
             }
             for p in participants
         ],
@@ -75,6 +116,8 @@ async def save_snapshot(db: AsyncSession, snapshot_dir: Path, reason: str) -> Pa
                 "participant_id": w.participant_id,
                 "status": w.status,
                 "redemption_code": w.redemption_code,
+                "created_at": _format_optional_dt(w.created_at),
+                "redeemed_at": _format_optional_dt(w.redeemed_at),
             }
             for w in wins
         ],
@@ -85,6 +128,7 @@ async def save_snapshot(db: AsyncSession, snapshot_dir: Path, reason: str) -> Pa
                 "game_type": r.game_type,
                 "status": r.status,
                 "summary_json": r.summary_json,
+                "created_at": _format_optional_dt(r.created_at),
             }
             for r in rounds
         ],
@@ -93,7 +137,18 @@ async def save_snapshot(db: AsyncSession, snapshot_dir: Path, reason: str) -> Pa
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
     safe_reason = "".join(ch if ch.isalnum() else "_" for ch in reason)[:24]
     file_path = snapshot_dir / f"snapshot_{ts}_{safe_reason}.json"
-    file_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_path = file_path.with_suffix(".json.tmp")
+    content = json.dumps(payload, ensure_ascii=False, indent=2)
+
+    # NOTE: 先写入同目录 .tmp 文件再通过 os.replace 原子替换，防止写盘瞬间断电产生半截快照
+    try:
+        tmp_path.write_text(content, encoding="utf-8")
+        os.replace(tmp_path, file_path)
+    except OSError:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
     return file_path
 
 
@@ -106,15 +161,18 @@ def list_snapshots(snapshot_dir: Path) -> List[str]:
 
 async def restore_from_snapshot(db: AsyncSession, snapshot_file: Path) -> None:
     """
-    从指定快照文件原子恢复完整场次、名单池、奖项与已开奖进度
+    从指定快照文件原子恢复完整场次、名单池、奖项、中奖核销与游戏回合进度
     """
     if not snapshot_file.exists():
         raise FileNotFoundError(f"Snapshot not found: {snapshot_file.name}")
 
-    # NOTE: 先完成 JSON 解析与结构校验，再执行任何写库操作，防止损坏文件清空现有数据
+    # NOTE: 先完成 JSON 解析与顶层结构完整性校验，再执行任何写库操作，防止损坏文件清空现有数据
     payload = json.loads(snapshot_file.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict):
-        raise ValueError("Invalid snapshot format: root payload must be a JSON object")
+    if not isinstance(payload, dict) or any(
+        key not in payload or not isinstance(payload[key], list)
+        for key in REQUIRED_SNAPSHOT_KEYS
+    ):
+        raise ValueError("Invalid snapshot structure")
 
     try:
         # NOTE: 严格按外键子表到父表的顺序清空旧记录
@@ -125,20 +183,20 @@ async def restore_from_snapshot(db: AsyncSession, snapshot_file: Path) -> None:
         await db.execute(delete(EventSession))
 
         # NOTE: 按外键父表到子表的顺序分层插入并 flush，确保启用 PRAGMA foreign_keys=ON 时约束始终满足
-        for session_data in payload.get("sessions", []):
-            db.add(EventSession(**session_data))
+        for session_data in payload["sessions"]:
+            db.add(EventSession(**_with_parsed_timestamps(session_data)))
         await db.flush()
 
-        for participant_data in payload.get("participants", []):
-            db.add(Participant(**participant_data))
-        for prize_data in payload.get("prizes", []):
+        for participant_data in payload["participants"]:
+            db.add(Participant(**_with_parsed_timestamps(participant_data)))
+        for prize_data in payload["prizes"]:
             db.add(PrizeTier(**prize_data))
         await db.flush()
 
-        for win_data in payload.get("wins", []):
-            db.add(WinRecord(**win_data))
-        for round_data in payload.get("rounds", []):
-            db.add(GameRound(**round_data))
+        for win_data in payload["wins"]:
+            db.add(WinRecord(**_with_parsed_timestamps(win_data, has_redeemed_at=True)))
+        for round_data in payload["rounds"]:
+            db.add(GameRound(**_with_parsed_timestamps(round_data)))
         await db.flush()
 
         await db.commit()

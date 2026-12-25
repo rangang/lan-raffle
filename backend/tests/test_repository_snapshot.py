@@ -1,9 +1,12 @@
+import json
+from pathlib import Path
+
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppSettings
-from app.model.entities import Participant, PrizeTier, WinRecord
+from app.model.entities import GameRound, Participant, PrizeTier, WinRecord
 from app.repository import (
     game_repo,
     participant_repo,
@@ -29,7 +32,7 @@ async def test_snapshot_save_and_restore_roundtrip(
     db_session: AsyncSession,
     test_settings: AppSettings,
 ) -> None:
-    """验证场次、参与者、奖项、中奖记录与游戏回合的快照导出及清空后完整还原"""
+    """验证场次、参与者、奖项、已核销中奖记录与游戏回合的快照导出及修改后完整还原"""
     session_obj = await session_repo.get_or_create_active_session(db_session)
     lucky_no = await participant_repo.next_lucky_number(db_session, session_obj.id)
     participant = await participant_repo.create_participant(
@@ -71,7 +74,13 @@ async def test_snapshot_save_and_restore_roundtrip(
             )
         ],
     )
-    await game_repo.archive_game_round(
+    redeemed_record = await raffle_repo.redeem_by_code(db_session, session_obj.id, "AB12CD")
+    assert redeemed_record is not None
+    assert redeemed_record.redeemed_at is not None
+    expected_redeemed_at = redeemed_record.redeemed_at
+    assert await raffle_repo.count_valid_wins_for_tier(db_session, prize.id) == 1
+
+    archived_round = await game_repo.archive_game_round(
         db_session,
         session_id=session_obj.id,
         game_type="tug_of_war",
@@ -84,6 +93,7 @@ async def test_snapshot_save_and_restore_roundtrip(
         reason="after_first_draw",
     )
     assert snapshot_file.exists()
+    assert not snapshot_file.with_suffix(".json.tmp").exists()
     assert snapshot_file.name in snapshot_repo.list_snapshots(test_settings.snapshot_dir)
 
     # 修改场次标题并新增额外参与者，模拟快照后发生误操作或异常状态
@@ -112,13 +122,14 @@ async def test_snapshot_save_and_restore_roundtrip(
     )
     assert len(await participant_repo.list_participants(db_session, session_obj.id)) == 2
 
-    # 执行快照还原，校验数据精确回到快照时刻
+    # 执行快照还原，校验全量数据（含核销时间与游戏回合）精确回到快照时刻
     await snapshot_repo.restore_from_snapshot(db_session, snapshot_file)
 
     restored_session = await session_repo.get_or_create_active_session(db_session)
     restored_participants = await participant_repo.list_participants(db_session, restored_session.id)
     restored_prizes = await raffle_repo.list_prize_tiers(db_session, restored_session.id)
     restored_wins = await raffle_repo.list_win_details(db_session, restored_session.id)
+    restored_rounds = list((await db_session.execute(select(GameRound))).scalars().all())
 
     assert restored_session.title == "2026 盛典局域网互动抽奖"
     assert restored_session.allow_join is True
@@ -129,3 +140,45 @@ async def test_snapshot_save_and_restore_roundtrip(
     assert restored_prizes[0].name == "一等奖"
     assert len(restored_wins) == 1
     assert restored_wins[0][0].redemption_code == "AB12CD"
+    assert restored_wins[0][0].status == "redeemed"
+    assert restored_wins[0][0].redeemed_at == expected_redeemed_at
+    assert len(restored_rounds) == 1
+    assert restored_rounds[0].id == archived_round.id
+    assert restored_rounds[0].game_type == "tug_of_war"
+    assert json.loads(restored_rounds[0].summary_json) == {
+        "winner": "red",
+        "red_score": 120,
+        "blue_score": 98,
+    }
+
+
+@pytest.mark.asyncio
+async def test_restore_from_invalid_snapshot_preserves_existing_data(
+    db_session: AsyncSession,
+    test_settings: AppSettings,
+) -> None:
+    """验证缺少必需顶层键的非法快照在清空数据库前被拦截，原有数据完好无损"""
+    session_obj = await session_repo.get_or_create_active_session(db_session)
+    await participant_repo.create_participant(
+        db_session,
+        Participant(
+            session_id=session_obj.id,
+            lucky_number="NO.0001",
+            display_name="李明",
+            group_name="产品部",
+            camp="blue",
+            review_status="approved",
+            session_token="tok-keep-001",
+        ),
+    )
+
+    test_settings.snapshot_dir.mkdir(parents=True, exist_ok=True)
+    invalid_snapshot: Path = test_settings.snapshot_dir / "snapshot_invalid.json"
+    invalid_snapshot.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Invalid snapshot structure"):
+        await snapshot_repo.restore_from_snapshot(db_session, invalid_snapshot)
+
+    remaining_participants = await participant_repo.list_participants(db_session, session_obj.id)
+    assert len(remaining_participants) == 1
+    assert remaining_participants[0].display_name == "李明"

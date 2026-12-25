@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import List, Optional, Set, Tuple
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.model.entities import Participant, PrizeTier, WinRecord
@@ -50,12 +50,12 @@ async def get_excluded_winner_participant_ids(
 async def count_valid_wins_for_tier(db: AsyncSession, prize_tier_id: int) -> int:
     """统计某奖项当前有效（含已核销、不含已缺席作废）中奖人数"""
     res = await db.execute(
-        select(WinRecord.id).where(
+        select(func.count(WinRecord.id)).where(
             WinRecord.prize_tier_id == prize_tier_id,
             WinRecord.status.in_(("valid", "redeemed")),
         )
     )
-    return len(res.scalars().all())
+    return int(res.scalar_one() or 0)
 
 
 async def save_win_records(db: AsyncSession, records: List[WinRecord]) -> List[WinRecord]:
