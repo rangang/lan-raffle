@@ -15,8 +15,13 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
     credentials: 'include',
   })
   if (!response.ok) {
-    const errBody = await response.json().catch(() => ({ detail: response.statusText }))
+    const errBody = (await response.json().catch(() => ({ detail: response.statusText }))) as {
+      detail?: string
+    }
     throw new Error(errBody.detail || `HTTP ${response.status}`)
+  }
+  if (response.status === 204) {
+    return undefined as T
   }
   return (await response.json()) as T
 }

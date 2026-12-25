@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { requestJson } from '../services/api-client'
 import type { PrizeTierItem, VisualTheme, WinnerAdmin } from '../types/domain'
 
@@ -10,6 +10,7 @@ import type { PrizeTierItem, VisualTheme, WinnerAdmin } from '../types/domain'
 export function useRaffleController(onStateChanged: () => Promise<void>) {
   const [drawing, setDrawing] = useState<boolean>(false)
   const [lastDrawnWinners, setLastDrawnWinners] = useState<WinnerAdmin[]>([])
+  const drawingLockRef = useRef<boolean>(false)
 
   const createPrize = useCallback(
     async (input: {
@@ -37,6 +38,11 @@ export function useRaffleController(onStateChanged: () => Promise<void>) {
       require_currently_online: boolean
       candidate_participant_ids?: number[]
     }) => {
+      // NOTE: 使用同步 ref 锁防止同帧双击触发重复开奖请求
+      if (drawingLockRef.current) {
+        return []
+      }
+      drawingLockRef.current = true
       setDrawing(true)
       try {
         const winners = await requestJson<WinnerAdmin[]>('/api/v1/admin/raffle/draw', {
@@ -47,6 +53,7 @@ export function useRaffleController(onStateChanged: () => Promise<void>) {
         await onStateChanged()
         return winners
       } finally {
+        drawingLockRef.current = false
         setDrawing(false)
       }
     },

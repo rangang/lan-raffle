@@ -19,13 +19,13 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/three')) {
+          if (/[\\/]node_modules[\\/]three[\\/]/.test(id)) {
             return 'stage-three-vendor'
           }
-          if (id.includes('node_modules/qrcode')) {
+          if (/[\\/]node_modules[\\/]qrcode[\\/]/.test(id)) {
             return 'stage-qr-vendor'
           }
-          if (id.includes('node_modules/react')) {
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
             return 'core-react-vendor'
           }
           return undefined

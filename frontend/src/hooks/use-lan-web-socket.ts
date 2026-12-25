@@ -35,10 +35,14 @@ export function useLanWebSocket({
   const [connected, setConnected] = useState<boolean>(false)
   const wsRef = useRef<WebSocket | null>(null)
   const callbackRef = useRef(onMessage)
-  callbackRef.current = onMessage
+
+  useEffect(() => {
+    callbackRef.current = onMessage
+  }, [onMessage])
 
   useEffect(() => {
     if (!enabled) {
+      setConnected(false)
       return undefined
     }
     let unmounted = false
@@ -114,6 +118,7 @@ export function useLanWebSocket({
         wsRef.current.close()
         wsRef.current = null
       }
+      setConnected(false)
     }
   }, [channelPath, enabled])
 
