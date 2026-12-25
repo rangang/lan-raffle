@@ -1,0 +1,22 @@
+/**
+ * 发起携带 HttpOnly Cookie 的同源/本机 JSON 请求，不在前端存储任何明文密钥
+ * @param path 接口路径
+ * @param init 请求配置
+ * @returns 解析后的响应对象
+ */
+export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers)
+  if (!(init?.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+  const response = await fetch(path, {
+    ...init,
+    headers,
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({ detail: response.statusText }))
+    throw new Error(errBody.detail || `HTTP ${response.status}`)
+  }
+  return (await response.json()) as T
+}

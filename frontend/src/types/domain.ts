@@ -1,0 +1,152 @@
+export type ScenePreset = 'annual_party' | 'campus_event' | 'store_promo'
+export type JoinMode = 'open' | 'whitelist_or_apply' | 'manual_review'
+export type CampType = 'red' | 'blue'
+export type ReviewStatus = 'pre_imported' | 'pending' | 'approved' | 'rejected'
+export type VisualTheme = 'sphere_3d' | 'lucky_wheel'
+export type ActiveGameType = 'idle' | 'survivor_quiz' | 'tug_of_war' | 'barrage_lucky_bag'
+
+export interface NetworkInterfaceInfo {
+  name: string
+  ip: string
+  netmask: string
+  cidr_prefix: number
+  usable_hosts: number
+  is_wireless: boolean
+}
+
+export interface NetworkHealthReport {
+  interfaces: NetworkInterfaceInfo[]
+  selected_ip: string
+  join_url: string
+  warnings: string[]
+}
+
+export interface SessionConfig {
+  id: number
+  title: string
+  scene_preset: ScenePreset
+  join_mode: JoinMode
+  has_entry_pin: boolean
+  entry_pin_preview?: string | null
+  expected_capacity: number
+  allow_join: boolean
+  preferred_ip?: string | null
+}
+
+export interface ParticipantPublic {
+  id: number
+  lucky_number: string
+  display_name: string
+  group_name: string
+  masked_identifier: string
+  camp: CampType
+  review_status: ReviewStatus
+  weight_bonus: number
+  is_online: boolean
+}
+
+export interface ParticipantAdmin extends ParticipantPublic {
+  raw_identifier: string
+  source: string
+}
+
+export interface ParticipantSelfTicket {
+  win_record_id: number
+  prize_name: string
+  reward_desc: string
+  status: string
+  redemption_code: string
+}
+
+export interface ParticipantMePayload {
+  joined: boolean
+  participant?: ParticipantPublic | null
+  tickets: ParticipantSelfTicket[]
+  session_title: string
+  allow_join: boolean
+  require_pin: boolean
+}
+
+export interface PrizeTierItem {
+  id: number
+  name: string
+  reward_desc: string
+  total_quota: number
+  drawn_count: number
+  batch_size: number
+  allow_repeat_win: boolean
+  target_group?: string | null
+  visual_theme: VisualTheme
+  sort_order: number
+}
+
+export interface WinnerPublic {
+  win_record_id: number
+  prize_tier_id: number
+  prize_name: string
+  reward_desc: string
+  participant_id: number
+  lucky_number: string
+  display_name: string
+  group_name: string
+  masked_identifier: string
+  status: string
+}
+
+export interface WinnerAdmin extends WinnerPublic {
+  redemption_code: string
+}
+
+export interface LeaderboardEntry {
+  participant_id: number
+  display_name: string
+  group_name: string
+  score: number
+}
+
+export interface BarrageItem {
+  barrage_id: number
+  participant_id: number
+  display_name: string
+  content: string
+}
+
+export interface StageGameState {
+  active_game: ActiveGameType
+  phase: string
+  survivor_count: number
+  question_prompt: string
+  question_options: string[]
+  revealed_answer_index?: number | null
+  survivor_ids: number[]
+  red_score: number
+  blue_score: number
+  red_top5: LeaderboardEntry[]
+  blue_top5: LeaderboardEntry[]
+  recent_barrages: BarrageItem[]
+  frozen_winner?: BarrageItem | null
+  remaining_lucky_bags: number
+  option_counts: Record<number, number>
+}
+
+export interface CompactMobileSyncFrame {
+  t: 'sync'
+  g: ActiveGameType
+  p: string
+  sc: number
+  oc: number
+  r: number
+  b: number
+  lb: number
+}
+
+export interface AdminDashboardPayload {
+  session: SessionConfig
+  network: NetworkHealthReport
+  roster: ParticipantAdmin[]
+  prizes: PrizeTierItem[]
+  winners: WinnerAdmin[]
+  game: StageGameState
+  online_count: number
+  snapshots: string[]
+}
