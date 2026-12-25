@@ -229,3 +229,148 @@ async def test_forfeit_and_redraw_preserves_original_when_no_candidates(
     original = await raffle_repo.get_win_record(db_session, winners[0].win_record_id)
     assert original is not None
     assert original.status == "valid"
+
+
+async def test_create_prize_sanitizes_name_and_empty_target_group(
+    db_session: AsyncSession,
+    test_settings: AppSettings,
+) -> None:
+    """验证创建奖项时清洗后空名称被拒绝，空分组归一化为 None"""
+    with pytest.raises(ValueError, match="奖项名称不能为空"):
+        await raffle_service.create_prize(
+            db=db_session,
+            settings=test_settings,
+            client_host="127.0.0.1",
+            admin_token=test_settings.host_admin_token,
+            payload=PrizeTierCreateRequest(
+                name="   ",
+                reward_desc="奖品",
+                total_quota=1,
+            ),
+        )
+
+    prize = await raffle_service.create_prize(
+        db=db_session,
+        settings=test_settings,
+        client_host="127.0.0.1",
+        admin_token=test_settings.host_admin_token,
+        payload=PrizeTierCreateRequest(
+            name="幸运奖",
+            reward_desc="纪念礼盒",
+            total_quota=1,
+            target_group="   ",
+        ),
+    )
+    assert prize.target_group is None
+
+
+async def test_redemption_code_collision_retry_and_forfeit_atomicity(
+    db_session: AsyncSession,
+    test_settings: AppSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证跨批次核销码碰撞自动重试以及缺席补抽单事务原子回滚与重试"""
+    for idx in range(1, 5):
+        await roster_service.apply_to_pool(
+            db=db_session,
+            payload=ParticipantApplyRequest(
+                display_name=f"测试员{idx}",
+                group_name="研发部",
+                identifier_code=f"1360000000{idx}",
+            ),
+            existing_cookie_token=None,
+        )
+
+    prize = await raffle_service.create_prize(
+        db=db_session,
+        settings=test_settings,
+        client_host="127.0.0.1",
+        admin_token=test_settings.host_admin_token,
+        payload=PrizeTierCreateRequest(
+            name="原子性测试奖",
+            reward_desc="奖品",
+            total_quota=3,
+            batch_size=1,
+        ),
+    )
+
+    first_batch = await raffle_service.draw_winners(
+        db=db_session,
+        settings=test_settings,
+        client_host="127.0.0.1",
+        admin_token=test_settings.host_admin_token,
+        payload=RaffleDrawRequest(prize_tier_id=prize.id, count=1),
+        online_participant_ids=set(),
+    )
+    existing_code = first_batch[0].redemption_code
+
+    # NOTE: 模拟 draw_winners 首次生成碰撞核销码，第二次生成合法新码
+    real_gen = raffle_service._generate_redemption_code
+    draw_calls = {"count": 0}
+
+    def flaky_draw_code(existing_codes=None) -> str:
+        draw_calls["count"] += 1
+        if draw_calls["count"] == 1:
+            return existing_code
+        return real_gen(existing_codes)
+
+    monkeypatch.setattr(raffle_service, "_generate_redemption_code", flaky_draw_code)
+    second_batch = await raffle_service.draw_winners(
+        db=db_session,
+        settings=test_settings,
+        client_host="127.0.0.1",
+        admin_token=test_settings.host_admin_token,
+        payload=RaffleDrawRequest(prize_tier_id=prize.id, count=1),
+        online_participant_ids=set(),
+    )
+    assert draw_calls["count"] == 2
+    assert second_batch[0].redemption_code != existing_code
+    monkeypatch.setattr(raffle_service, "_generate_redemption_code", real_gen)
+
+    # NOTE: 模拟 forfeit_and_redraw 写入补抽记录阶段发生未知异常，验证原记录完整回滚为 valid
+    real_save = raffle_repo.save_win_records
+
+    async def broken_save(db, records, commit: bool = True):
+        raise RuntimeError("simulated db failure")
+
+    monkeypatch.setattr(raffle_repo, "save_win_records", broken_save)
+    with pytest.raises(RuntimeError, match="simulated db failure"):
+        await raffle_service.forfeit_and_redraw(
+            db=db_session,
+            settings=test_settings,
+            client_host="127.0.0.1",
+            admin_token=test_settings.host_admin_token,
+            payload=ForfeitRedrawRequest(win_record_id=second_batch[0].win_record_id),
+            online_participant_ids=set(),
+        )
+    monkeypatch.setattr(raffle_repo, "save_win_records", real_save)
+
+    still_valid = await raffle_repo.get_win_record(db_session, second_batch[0].win_record_id)
+    assert still_valid is not None
+    assert still_valid.status == "valid"
+
+    # NOTE: 模拟 forfeit_and_redraw 首次生成碰撞核销码，重试后单事务同时完成原记录作废与新记录落库
+    forfeit_calls = {"count": 0}
+
+    def flaky_forfeit_code(existing_codes=None) -> str:
+        forfeit_calls["count"] += 1
+        if forfeit_calls["count"] == 1:
+            return existing_code
+        return real_gen(existing_codes)
+
+    monkeypatch.setattr(raffle_service, "_generate_redemption_code", flaky_forfeit_code)
+    replacement = await raffle_service.forfeit_and_redraw(
+        db=db_session,
+        settings=test_settings,
+        client_host="127.0.0.1",
+        admin_token=test_settings.host_admin_token,
+        payload=ForfeitRedrawRequest(win_record_id=second_batch[0].win_record_id),
+        online_participant_ids=set(),
+    )
+    assert forfeit_calls["count"] == 2
+    assert replacement.redemption_code != existing_code
+
+    forfeited_record = await raffle_repo.get_win_record(db_session, second_batch[0].win_record_id)
+    assert forfeited_record is not None
+    assert forfeited_record.status == "forfeited"
+

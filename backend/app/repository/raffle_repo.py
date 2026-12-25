@@ -58,12 +58,19 @@ async def count_valid_wins_for_tier(db: AsyncSession, prize_tier_id: int) -> int
     return int(res.scalar_one() or 0)
 
 
-async def save_win_records(db: AsyncSession, records: List[WinRecord]) -> List[WinRecord]:
-    """批量事务写入中奖记录"""
+async def save_win_records(
+    db: AsyncSession,
+    records: List[WinRecord],
+    commit: bool = True,
+) -> List[WinRecord]:
+    """批量事务写入中奖记录，支持由调用方统一控制事务提交"""
     db.add_all(records)
-    await db.commit()
-    for item in records:
-        await db.refresh(item)
+    if commit:
+        await db.commit()
+        for item in records:
+            await db.refresh(item)
+    else:
+        await db.flush()
     return records
 
 
@@ -73,11 +80,18 @@ async def get_win_record(db: AsyncSession, win_record_id: int) -> Optional[WinRe
     return res.scalar_one_or_none()
 
 
-async def mark_win_forfeited(db: AsyncSession, record: WinRecord) -> WinRecord:
-    """标记缺席弃奖留痕"""
+async def mark_win_forfeited(
+    db: AsyncSession,
+    record: WinRecord,
+    commit: bool = True,
+) -> WinRecord:
+    """标记缺席弃奖留痕，支持由调用方统一控制事务提交"""
     record.status = "forfeited"
-    await db.commit()
-    await db.refresh(record)
+    if commit:
+        await db.commit()
+        await db.refresh(record)
+    else:
+        await db.flush()
     return record
 
 
