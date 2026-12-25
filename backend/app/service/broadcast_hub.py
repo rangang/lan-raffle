@@ -1,11 +1,12 @@
 import asyncio
 import json
-from typing import Any, Dict, Set
-from fastapi import WebSocket
+from typing import Any, Callable, Dict, List, Set, Tuple
+from fastapi import WebSocket, WebSocketDisconnect
 
 from app.core.logger import get_logger
 
 logger = get_logger(__name__)
+SEND_TIMEOUT_SECONDS = 1.0
 
 
 class AsymmetricBroadcastHub:
@@ -62,27 +63,36 @@ class AsymmetricBroadcastHub:
         if not self._stage_sockets:
             return
         raw_text = json.dumps(payload, ensure_ascii=False)
-        await self._send_text_fanout(self._stage_sockets, raw_text)
+        await self._send_text_fanout(self._stage_sockets, raw_text, self.unregister_stage)
 
     async def broadcast_to_admin(self, payload: Dict[str, Any]) -> None:
         """向导播控制台推送审核提醒与实时计数"""
         if not self._admin_sockets:
             return
         raw_text = json.dumps(payload, ensure_ascii=False)
-        await self._send_text_fanout(self._admin_sockets, raw_text)
+        await self._send_text_fanout(self._admin_sockets, raw_text, self.unregister_admin)
 
     async def broadcast_compact_to_participants(self, compact_payload: Dict[str, Any]) -> None:
         """
         单次预序列化 JSON 字符串后扇出给全部在线手机，避免 1000 次重复 json.dumps CPU 开销
         """
-        all_sockets = [
-            ws for socket_set in self._participant_sockets.values() for ws in socket_set
+        peer_entries: List[Tuple[int, WebSocket]] = [
+            (pid, ws)
+            for pid, socket_set in list(self._participant_sockets.items())
+            for ws in list(socket_set)
         ]
-        if not all_sockets:
+        if not peer_entries:
             return
         pre_serialized = json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
         await asyncio.gather(
-            *(self._safe_send_text(ws, pre_serialized) for ws in all_sockets),
+            *(
+                self._safe_send_text(
+                    ws,
+                    pre_serialized,
+                    lambda dead_ws, target_pid=pid: self.unregister_participant(target_pid, dead_ws),
+                )
+                for pid, ws in peer_entries
+            ),
             return_exceptions=True,
         )
 
@@ -93,21 +103,39 @@ class AsymmetricBroadcastHub:
             return
         raw_text = json.dumps(payload, ensure_ascii=False)
         await asyncio.gather(
-            *(self._safe_send_text(ws, raw_text) for ws in targets),
+            *(
+                self._safe_send_text(
+                    ws,
+                    raw_text,
+                    lambda dead_ws: self.unregister_participant(participant_id, dead_ws),
+                )
+                for ws in targets
+            ),
             return_exceptions=True,
         )
 
-    async def _send_text_fanout(self, sockets: Set[WebSocket], raw_text: str) -> None:
+    async def _send_text_fanout(
+        self,
+        sockets: Set[WebSocket],
+        raw_text: str,
+        on_error: Callable[[WebSocket], None],
+    ) -> None:
         """对指定连接集合执行并发文本扇出"""
         snapshot = list(sockets)
         await asyncio.gather(
-            *(self._safe_send_text(ws, raw_text) for ws in snapshot),
+            *(self._safe_send_text(ws, raw_text, on_error) for ws in snapshot),
             return_exceptions=True,
         )
 
-    async def _safe_send_text(self, ws: WebSocket, raw_text: str) -> None:
-        """安全发送单条文本帧，吞掉对端已断开产生的网络异常"""
+    async def _safe_send_text(
+        self,
+        ws: WebSocket,
+        raw_text: str,
+        on_error: Callable[[WebSocket], None],
+    ) -> None:
+        """带 1s 超时保护的安全发送，单连接超时或断连时自动将其从注册表剔除，防止慢连接拖垮广播"""
         try:
-            await ws.send_text(raw_text)
-        except (RuntimeError, OSError) as exc:
-            logger.debug("WebSocket send skipped for disconnected peer: %s", exc)
+            await asyncio.wait_for(ws.send_text(raw_text), timeout=SEND_TIMEOUT_SECONDS)
+        except (WebSocketDisconnect, RuntimeError, OSError, asyncio.TimeoutError) as exc:
+            logger.debug("WebSocket send failed, pruning stale connection: %s", exc)
+            on_error(ws)

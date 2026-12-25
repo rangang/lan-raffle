@@ -1,12 +1,9 @@
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Cookie, Depends, File, Header, HTTPException, Request, Response, UploadFile
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import extract_client_host, get_app_settings, get_db
 from app.core.config import AppSettings
-from app.repository import participant_repo, raffle_repo, session_repo, snapshot_repo
 from app.schema.game_schema import GameDirectorCommand, StageGameStateView
 from app.schema.participant_schema import RosterReviewRequest
 from app.schema.raffle_schema import (
@@ -17,23 +14,24 @@ from app.schema.raffle_schema import (
     RedeemCodeRequest,
     WinnerAdminView,
 )
-from app.schema.session_schema import SessionResponse, SessionUpdateRequest
-from app.service import auth_service, network_service, raffle_service, roster_service
+from app.schema.session_schema import (
+    SessionResponse,
+    SessionUpdateRequest,
+    SnapshotRestoreRequest,
+)
+from app.service import auth_service, raffle_service, roster_service, session_service
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 HOST_COOKIE_NAME = "lan_host_token"
-
-
-class SnapshotRestoreRequest(BaseModel):
-    """快照恢复请求"""
-
-    snapshot_name: str
+MAX_ROSTER_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 def _translate_service_error(exc: Exception) -> HTTPException:
     """将服务层业务或权限异常转换为对应 HTTP 状态码"""
     if isinstance(exc, PermissionError):
         return HTTPException(status_code=403, detail=str(exc))
+    if isinstance(exc, FileNotFoundError):
+        return HTTPException(status_code=404, detail=str(exc))
     return HTTPException(status_code=400, detail=str(exc))
 
 
@@ -70,44 +68,19 @@ async def get_admin_dashboard(
     settings: AppSettings = Depends(get_app_settings),
 ) -> Dict[str, Any]:
     """获取导播控制台全景聚合看板数据"""
-    try:
-        auth_service.verify_host_admin(extract_client_host(request), lan_host_token, settings)
-    except PermissionError as exc:
-        raise _translate_service_error(exc) from exc
-
     hub = request.app.state.broadcast_hub
     game_engine = request.app.state.game_engine
-    session_obj = await session_repo.get_or_create_active_session(db)
-    participants = await participant_repo.list_participants(db, session_obj.id)
-    prizes = await raffle_service.list_prizes_with_progress(db, session_obj.id)
-    win_rows = await raffle_repo.list_win_details(db, session_obj.id)
-    net_report = network_service.build_network_health_report(
-        port=settings.port,
-        expected_capacity=session_obj.expected_capacity,
-        preferred_ip=session_obj.preferred_ip,
-    )
-
-    online_ids = hub.online_participant_ids
-    return {
-        "session": SessionResponse(
-            id=session_obj.id,
-            title=session_obj.title,
-            scene_preset=session_obj.scene_preset,  # type: ignore[arg-type]
-            join_mode=session_obj.join_mode,  # type: ignore[arg-type]
-            has_entry_pin=bool(session_obj.entry_pin),
-            entry_pin_preview=session_obj.entry_pin,
-            expected_capacity=session_obj.expected_capacity,
-            allow_join=session_obj.allow_join,
-            preferred_ip=session_obj.preferred_ip,
-        ),
-        "network": net_report,
-        "roster": [roster_service.to_admin_view(p, online_ids) for p in participants],
-        "prizes": prizes,
-        "winners": [raffle_service.to_winner_admin_view(w, t, p) for w, t, p in win_rows],
-        "game": game_engine.build_stage_state(),
-        "online_count": len(online_ids),
-        "snapshots": snapshot_repo.list_snapshots(settings.snapshot_dir),
-    }
+    try:
+        return await session_service.get_admin_dashboard_data(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            online_ids=hub.online_participant_ids,
+            game_state=game_engine.build_stage_state(),
+        )
+    except PermissionError as exc:
+        raise _translate_service_error(exc) from exc
 
 
 @router.put("/session", response_model=SessionResponse)
@@ -120,31 +93,20 @@ async def update_session_config(
 ) -> SessionResponse:
     """更新场次入池模式、PIN 口令与首选网卡 IP"""
     try:
-        auth_service.verify_host_admin(extract_client_host(request), lan_host_token, settings)
+        updated_view, join_url = await session_service.update_session_settings(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            payload=payload,
+        )
     except PermissionError as exc:
         raise _translate_service_error(exc) from exc
 
-    session_obj = await session_repo.get_or_create_active_session(db)
-    updated = await session_repo.update_active_session(db, session_obj, payload)
-    net_report = network_service.build_network_health_report(
-        port=settings.port,
-        expected_capacity=updated.expected_capacity,
-        preferred_ip=updated.preferred_ip,
-    )
     await request.app.state.broadcast_hub.broadcast_to_stage(
-        {"type": "session_updated", "title": updated.title, "join_url": net_report.join_url}
+        {"type": "session_updated", "title": updated_view.title, "join_url": join_url}
     )
-    return SessionResponse(
-        id=updated.id,
-        title=updated.title,
-        scene_preset=updated.scene_preset,  # type: ignore[arg-type]
-        join_mode=updated.join_mode,  # type: ignore[arg-type]
-        has_entry_pin=bool(updated.entry_pin),
-        entry_pin_preview=updated.entry_pin,
-        expected_capacity=updated.expected_capacity,
-        allow_join=updated.allow_join,
-        preferred_ip=updated.preferred_ip,
-    )
+    return updated_view
 
 
 @router.post("/roster/import-excel")
@@ -155,13 +117,23 @@ async def import_roster_excel(
     db: AsyncSession = Depends(get_db),
     settings: AppSettings = Depends(get_app_settings),
 ) -> Dict[str, int]:
-    """上传并导入 Excel/CSV 名单"""
-    raw_bytes = await file.read()
+    """上传并导入 Excel/CSV 名单（先鉴权、后限流读取，防止未授权大文件打爆内存）"""
+    client_host = extract_client_host(request)
+    try:
+        auth_service.verify_host_admin(client_host, lan_host_token, settings)
+    except PermissionError as exc:
+        raise _translate_service_error(exc) from exc
+
+    # NOTE: 最多读取 10MB + 1 字节，超限立即拒绝，避免恶意大文件消耗内存
+    raw_bytes = await file.read(MAX_ROSTER_UPLOAD_BYTES + 1)
+    if len(raw_bytes) > MAX_ROSTER_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="上传文件大小不能超过 10MB")
+
     try:
         count = await roster_service.import_roster_file(
             db=db,
             settings=settings,
-            client_host=extract_client_host(request),
+            client_host=client_host,
             admin_token=lan_host_token,
             filename=file.filename or "roster.xlsx",
             raw_bytes=raw_bytes,
@@ -181,7 +153,7 @@ async def review_roster_applications(
     db: AsyncSession = Depends(get_db),
     settings: AppSettings = Depends(get_app_settings),
 ) -> Dict[str, int]:
-    """批量通过或驳回现场入池申请"""
+    """批量通过或驳回现场入池申请并同步刷新内存游戏名单缓存"""
     try:
         updated = await roster_service.review_applications(
             db=db,
@@ -192,6 +164,10 @@ async def review_roster_applications(
         )
     except (PermissionError, ValueError) as exc:
         raise _translate_service_error(exc) from exc
+
+    # NOTE: 审核通过后同步刷新内存游戏引擎名单缓存，确保新通过观众立即可参与互动游戏
+    approved = await session_service.get_approved_participants(db)
+    request.app.state.game_engine.sync_roster_cache(approved)
 
     hub = request.app.state.broadcast_hub
     for pid in payload.participant_ids:
@@ -371,36 +347,16 @@ async def restore_snapshot_endpoint(
 ) -> Dict[str, bool]:
     """一键从本地时间戳快照恢复全部现场进度并同步刷新内存名单缓存"""
     try:
-        auth_service.verify_host_admin(extract_client_host(request), lan_host_token, settings)
-    except PermissionError as exc:
+        approved = await session_service.restore_snapshot_by_name(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            snapshot_name=payload.snapshot_name,
+        )
+    except (PermissionError, FileNotFoundError, ValueError) as exc:
         raise _translate_service_error(exc) from exc
 
-    # NOTE: 严格校验文件名格式与解析后的父目录，杜绝任何形式的路径穿越读取
-    raw_name = payload.snapshot_name
-    safe_name = Path(raw_name).name
-    if (
-        raw_name != safe_name
-        or not safe_name.startswith("snapshot_")
-        or not safe_name.endswith(".json")
-    ):
-        raise HTTPException(status_code=400, detail="非法快照文件名")
-
-    snapshot_root = settings.snapshot_dir.resolve()
-    target_path = (snapshot_root / safe_name).resolve()
-    if target_path.parent != snapshot_root:
-        raise HTTPException(status_code=400, detail="非法快照路径")
-
-    try:
-        await snapshot_repo.restore_from_snapshot(db, target_path)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    # NOTE: 快照恢复后必须立即刷新内存游戏引擎的已审核名单缓存，避免内存与数据库脱节
-    session_obj = await session_repo.get_or_create_active_session(db)
-    approved = await participant_repo.list_participants(db, session_obj.id, "approved")
     request.app.state.game_engine.sync_roster_cache(approved)
-
     await request.app.state.broadcast_hub.broadcast_to_stage({"type": "roster_refreshed"})
     return {"restored": True}

@@ -31,7 +31,7 @@ async def stage_websocket(websocket: WebSocket) -> None:
             msg = _parse_json_object(raw_text)
             if msg and msg.get("type") == "ping":
                 await websocket.send_json({"type": "pong"})
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
         hub.unregister_stage(websocket)
@@ -57,7 +57,7 @@ async def admin_websocket(websocket: WebSocket) -> None:
             msg = _parse_json_object(raw_text)
             if msg and msg.get("type") == "ping":
                 await websocket.send_json({"type": "pong"})
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
         hub.unregister_admin(websocket)
@@ -80,9 +80,10 @@ async def participant_websocket(websocket: WebSocket) -> None:
     hub = websocket.app.state.broadcast_hub
     engine = websocket.app.state.game_engine
     await hub.register_participant(participant_id, websocket)
-    await websocket.send_json(engine.build_compact_mobile_frame())
 
     try:
+        # NOTE: 首次同步帧置于 try 块内，防止瞬间断连导致注册表连接泄漏
+        await websocket.send_json(engine.build_compact_mobile_frame())
         while True:
             raw_text = await websocket.receive_text()
             data = _parse_json_object(raw_text)
@@ -122,10 +123,10 @@ async def participant_websocket(websocket: WebSocket) -> None:
                     {
                         "type": "bag_result",
                         "won": won,
-                        "remaining": engine.build_stage_state().remaining_lucky_bags,
+                        "remaining": engine.remaining_lucky_bags,
                     }
                 )
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
         hub.unregister_participant(participant_id, websocket)

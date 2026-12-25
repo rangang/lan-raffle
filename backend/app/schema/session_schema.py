@@ -50,3 +50,9 @@ class SessionResponse(BaseModel):
     expected_capacity: int
     allow_join: bool
     preferred_ip: Optional[str] = None
+
+
+class SnapshotRestoreRequest(BaseModel):
+    """快照恢复请求"""
+
+    snapshot_name: str

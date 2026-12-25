@@ -1,8 +1,11 @@
+import asyncio
 from pathlib import Path
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import AppSettings
 from app.main import create_app
+from app.service.broadcast_hub import AsymmetricBroadcastHub
 
 
 def test_full_api_security_and_three_mvp_games(tmp_path: Path) -> None:
@@ -93,8 +96,10 @@ def test_full_api_security_and_three_mvp_games(tmp_path: Path) -> None:
         client.post("/api/v1/admin/game/command", json={"action": "tug_start", "duration_sec": 30})
         with p1_client.websocket_connect("/ws/participant") as ws1:
             assert ws1.receive_json()["t"] == "sync"
-            # 畸形 delta 应优雅忽略，随后正常 delta 应生效
+            # 畸形 delta 及 <= 0 的 delta 应优雅忽略，随后正常 delta 应生效
             ws1.send_json({"type": "tug_batch", "delta": "abc"})
+            ws1.send_json({"type": "tug_batch", "delta": 0})
+            ws1.send_json({"type": "tug_batch", "delta": -5})
             ws1.send_json({"type": "tug_batch", "delta": 18})
             ws1.send_json({"type": "ping"})
             assert ws1.receive_json()["type"] == "pong"
@@ -151,3 +156,55 @@ def test_full_api_security_and_three_mvp_games(tmp_path: Path) -> None:
         )
         assert ok_snap.status_code == 200
         assert ok_snap.json()["restored"] is True
+
+        # 8. 上传接口先鉴权并限制 10MB 体积，且大屏初始化接口脱敏返回
+        unauth_client = TestClient(app)
+        unauth_upload = unauth_client.post(
+            "/api/v1/admin/roster/import-excel",
+            files={"file": ("roster.csv", b"name,group\nA,G1\n", "text/csv")},
+        )
+        assert unauth_upload.status_code == 403
+
+        oversized_upload = client.post(
+            "/api/v1/admin/roster/import-excel",
+            files={"file": ("big.csv", b"a" * (10 * 1024 * 1024 + 1), "text/csv")},
+        )
+        assert oversized_upload.status_code == 400
+
+        stage_init = client.get("/api/v1/stage/init")
+        assert stage_init.status_code == 200
+        assert len(stage_init.json()["participants"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_broadcast_hub_prunes_dead_and_timed_out_sockets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """验证广播中心对超时慢连接与断连 socket 自动执行清理，防止连接表泄漏"""
+    monkeypatch.setattr("app.service.broadcast_hub.SEND_TIMEOUT_SECONDS", 0.05)
+
+    class _SlowSocket:
+        async def accept(self) -> None:
+            return None
+
+        async def send_text(self, _text: str) -> None:
+            await asyncio.sleep(0.5)
+
+    class _BrokenSocket:
+        async def accept(self) -> None:
+            return None
+
+        async def send_text(self, _text: str) -> None:
+            raise RuntimeError("peer disconnected")
+
+    hub = AsymmetricBroadcastHub()
+    slow_ws = _SlowSocket()
+    broken_ws = _BrokenSocket()
+
+    await hub.register_participant(101, slow_ws)  # type: ignore[arg-type]
+    await hub.register_stage(broken_ws)  # type: ignore[arg-type]
+
+    assert 101 in hub.online_participant_ids
+    await hub.broadcast_compact_to_participants({"t": "sync"})
+    await hub.broadcast_to_stage({"type": "game_state"})
+
+    assert 101 not in hub.online_participant_ids
+    assert len(hub._stage_sockets) == 0

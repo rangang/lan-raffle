@@ -30,14 +30,21 @@ async def _asymmetric_tick_loop(
     """
     tick_counter = 0
     while True:
-        await asyncio.sleep(0.066)
-        tick_counter += 1
-        if engine.active_game != "idle":
-            await hub.broadcast_to_stage(
-                {"type": "game_state", "state": engine.build_stage_state().model_dump()}
-            )
-            if tick_counter % 15 == 0:
-                await hub.broadcast_compact_to_participants(engine.build_compact_mobile_frame())
+        try:
+            await asyncio.sleep(0.066)
+            tick_counter += 1
+            if engine.active_game != "idle":
+                await hub.broadcast_to_stage(
+                    {"type": "game_state", "state": engine.build_stage_state().model_dump()}
+                )
+                if tick_counter % 15 == 0:
+                    await hub.broadcast_compact_to_participants(
+                        engine.build_compact_mobile_frame()
+                    )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Asymmetric tick loop frame failed")
 
 
 def create_app(custom_settings: Optional[AppSettings] = None) -> FastAPI:

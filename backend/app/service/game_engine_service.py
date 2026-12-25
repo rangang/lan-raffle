@@ -53,6 +53,11 @@ class InMemoryGameEngine:
         self._remaining_bags: int = 0
         self._bag_claimed_pids: Set[int] = set()
 
+    @property
+    def remaining_lucky_bags(self) -> int:
+        """当前剩余福袋配额（供 WebSocket 抢福袋 O(1) 读取）"""
+        return self._remaining_bags
+
     def sync_roster_cache(self, participants: List[Participant]) -> None:
         """同步已通过审核的参与者元数据至内存字典，供 O(1) 计分使用"""
         self._participant_meta = {
@@ -185,8 +190,11 @@ class InMemoryGameEngine:
         meta = self._participant_meta.get(participant_id)
         if meta is None:
             return False
+        parsed_delta = int(delta)
+        if parsed_delta <= 0:
+            return False
         # NOTE: 人类在 200ms 窗口内正常触控上限不超过 25 次，超出部分直接截断防脚本作弊
-        clamped_delta = max(1, min(int(delta), 25))
+        clamped_delta = min(parsed_delta, 25)
         camp = meta[2]
         if camp == "blue":
             self._blue_score += clamped_delta
