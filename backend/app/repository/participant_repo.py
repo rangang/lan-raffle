@@ -1,0 +1,117 @@
+from typing import List, Optional, Tuple
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.model.entities import Participant
+
+
+async def count_camps(db: AsyncSession, session_id: int) -> Tuple[int, int]:
+    """
+    统计当前场次红蓝阵营人数，用于新入池用户自动均衡分配阵营
+    """
+    rows = await db.execute(
+        select(Participant.camp, func.count(Participant.id))
+        .where(Participant.session_id == session_id)
+        .group_by(Participant.camp)
+    )
+    counts = dict(rows.all())
+    return int(counts.get("red", 0)), int(counts.get("blue", 0))
+
+
+async def next_lucky_number(db: AsyncSession, session_id: int) -> str:
+    """
+    生成递增专属幸运编号（如 NO.0001）
+    """
+    total_res = await db.execute(
+        select(func.count(Participant.id)).where(Participant.session_id == session_id)
+    )
+    seq = int(total_res.scalar_one() or 0) + 1
+    return f"NO.{seq:04d}"
+
+
+async def find_by_token(db: AsyncSession, token: str) -> Optional[Participant]:
+    """
+    通过手机端 HttpOnly Cookie 令牌查找持久化参与者身份
+    """
+    res = await db.execute(select(Participant).where(Participant.session_token == token))
+    return res.scalar_one_or_none()
+
+
+async def find_preset_whitelist_match(
+    db: AsyncSession,
+    session_id: int,
+    display_name: str,
+    identifier_code: str,
+) -> Optional[Participant]:
+    """
+    在提前导入的预设白名单中匹配现场扫码签到的员工/学生
+    """
+    stmt = select(Participant).where(
+        Participant.session_id == session_id,
+        Participant.source == "preset",
+        Participant.display_name == display_name,
+    )
+    if identifier_code:
+        stmt = stmt.where(Participant.identifier_code == identifier_code)
+    res = await db.execute(stmt.limit(1))
+    return res.scalar_one_or_none()
+
+
+async def create_participant(db: AsyncSession, entity: Participant) -> Participant:
+    """
+    插入新参与者记录
+    """
+    db.add(entity)
+    await db.commit()
+    await db.refresh(entity)
+    return entity
+
+
+async def list_participants(
+    db: AsyncSession,
+    session_id: int,
+    status_filter: Optional[str] = None,
+) -> List[Participant]:
+    """
+    按场次查询参与者列表
+    """
+    stmt = select(Participant).where(Participant.session_id == session_id)
+    if status_filter is not None:
+        stmt = stmt.where(Participant.review_status == status_filter)
+    stmt = stmt.order_by(Participant.id.asc())
+    res = await db.execute(stmt)
+    return list(res.scalars().all())
+
+
+async def batch_update_review_status(
+    db: AsyncSession,
+    session_id: int,
+    participant_ids: List[int],
+    new_status: str,
+) -> int:
+    """
+    批量更新待审核申请状态（一键通过或驳回）
+    """
+    res = await db.execute(
+        update(Participant)
+        .where(Participant.session_id == session_id, Participant.id.in_(participant_ids))
+        .values(review_status=new_status)
+    )
+    await db.commit()
+    return int(res.rowcount or 0)
+
+
+async def boost_camp_weight(db: AsyncSession, session_id: int, winning_camp: str) -> None:
+    """
+    红蓝拔河获胜阵营全员解锁双倍抽奖权重
+    """
+    await db.execute(
+        update(Participant)
+        .where(
+            Participant.session_id == session_id,
+            Participant.camp == winning_camp,
+            Participant.review_status == "approved",
+        )
+        .values(weight_bonus=2)
+    )
+    await db.commit()
