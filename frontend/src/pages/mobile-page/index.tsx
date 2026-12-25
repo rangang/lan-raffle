@@ -62,12 +62,28 @@ export default function MobilePage() {
 
   if (!sessionState || !sessionState.joined || !sessionState.participant) {
     return (
-      <JoinApplyForm
-        sessionTitle={sessionState?.session_title || '现场互动抽奖'}
-        allowJoin={sessionState?.allow_join ?? true}
-        requirePin={sessionState?.require_pin ?? false}
-        onSubmit={submitJoinApplication}
-      />
+      <>
+        {errorMsg && (
+          <div
+            style={{
+              maxWidth: 420,
+              margin: '16px auto 0',
+              padding: '0 16px',
+              color: 'var(--accent-red)',
+              fontSize: 13,
+              textAlign: 'center',
+            }}
+          >
+            {errorMsg}
+          </div>
+        )}
+        <JoinApplyForm
+          sessionTitle={sessionState?.session_title || '现场互动抽奖'}
+          allowJoin={sessionState?.allow_join ?? true}
+          requirePin={sessionState?.require_pin ?? false}
+          onSubmit={submitJoinApplication}
+        />
+      </>
     )
   }
 

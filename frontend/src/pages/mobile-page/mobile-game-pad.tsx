@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import type { CampType, CompactMobileSyncFrame } from '../../types/domain'
 
 interface MobileGamePadProps {
@@ -10,6 +10,7 @@ interface MobileGamePadProps {
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D']
 const TUG_BATCH_WINDOW_MS = 200
+const BAG_GRAB_COOLDOWN_MS = 800
 
 /**
  * 手机端现场互动游戏手柄：
@@ -21,19 +22,41 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
   const [selectedQuizIdx, setSelectedQuizIdx] = useState<number | null>(null)
   const [localCombo, setLocalCombo] = useState<number>(0)
   const [barrageInput, setBarrageInput] = useState<string>('')
+  const [bagCooldown, setBagCooldown] = useState<boolean>(false)
   const pendingDeltaRef = useRef<number>(0)
   const touchStartXRef = useRef<number | null>(null)
+  const bagCooldownTimerRef = useRef<number | undefined>(undefined)
 
-  // NOTE: 每进入新一轮答题自动清空上一题本地选中态
+  // NOTE: 切离答题模式、非答题阶段或进入新一轮答题时自动清空本地选中态
   useEffect(() => {
-    if (syncFrame.p === 'answering') {
+    if (syncFrame.g !== 'survivor_quiz' || syncFrame.p !== 'answering') {
       setSelectedQuizIdx(null)
+      return
     }
-  }, [syncFrame.p, syncFrame.oc])
+    setSelectedQuizIdx(null)
+  }, [syncFrame.g, syncFrame.p, syncFrame.oc])
 
-  // NOTE: 切换游戏模式或拔河阶段（切回非 running 或新一轮重新 running）时重置本地连击计数
+  // NOTE: 切换游戏模式或拔河阶段（切回非 running 或新一轮重新 running）时重置本地连击计数与触摸起点
   useEffect(() => {
     setLocalCombo(0)
+    touchStartXRef.current = null
+  }, [syncFrame.g, syncFrame.p])
+
+  // NOTE: 切离福袋雨或退出下红包阶段时立即解除抢福袋冷却并清理定时器
+  useEffect(() => {
+    if (syncFrame.g !== 'barrage_lucky_bag' || syncFrame.p !== 'raining') {
+      if (bagCooldownTimerRef.current !== undefined) {
+        window.clearTimeout(bagCooldownTimerRef.current)
+        bagCooldownTimerRef.current = undefined
+      }
+      setBagCooldown(false)
+    }
+    return () => {
+      if (bagCooldownTimerRef.current !== undefined) {
+        window.clearTimeout(bagCooldownTimerRef.current)
+        bagCooldownTimerRef.current = undefined
+      }
+    }
   }, [syncFrame.g, syncFrame.p])
 
   // NOTE: 200ms 微批窗口合并拔河点击与滑屏增量，将千人并发上行服务端 QPS 降低 80% 以上
@@ -58,16 +81,30 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
     if (syncFrame.p !== 'running') return
     pendingDeltaRef.current += 1
     setLocalCombo((prev) => prev + 1)
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(12)
     }
   }, [syncFrame.p])
 
-  const handleBarrageSend = () => {
+  const handleBarrageSubmit = (event: FormEvent) => {
+    event.preventDefault()
     const text = barrageInput.trim()
     if (!text) return
     onSendWs({ type: 'send_barrage', content: text })
     setBarrageInput('')
+  }
+
+  const handleGrabBag = () => {
+    if (bagCooldown || syncFrame.p !== 'raining' || syncFrame.lb <= 0) return
+    setBagCooldown(true)
+    onSendWs({ type: 'grab_bag' })
+    if (bagCooldownTimerRef.current !== undefined) {
+      window.clearTimeout(bagCooldownTimerRef.current)
+    }
+    bagCooldownTimerRef.current = window.setTimeout(() => {
+      bagCooldownTimerRef.current = undefined
+      setBagCooldown(false)
+    }, BAG_GRAB_COOLDOWN_MS)
   }
 
   return (
@@ -80,7 +117,7 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
       }}
     >
       {/* 常驻弹幕发送栏 */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
+      <form onSubmit={handleBarrageSubmit} style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
         <input
           style={{ flex: 1 }}
           maxLength={48}
@@ -89,13 +126,13 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
           onChange={(e) => setBarrageInput(e.target.value)}
         />
         <button
-          type="button"
-          onClick={handleBarrageSend}
+          type="submit"
+          disabled={!barrageInput.trim()}
           style={{ padding: '0 16px', background: 'var(--accent-blue)', color: '#fff' }}
         >
           发送
         </button>
-      </div>
+      </form>
 
       {syncFrame.g === 'idle' && (
         <div style={{ textAlign: 'center', padding: '24px 8px', color: 'var(--text-muted)' }}>
@@ -113,7 +150,9 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
             <p style={{ color: 'var(--text-muted)' }}>请看大屏题目，等待下一题抢答开启...</p>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              {Array.from({ length: Math.max(2, syncFrame.oc) }).map((_, idx) => (
+              {Array.from({
+                length: Math.min(OPTION_LABELS.length, Math.max(2, syncFrame.oc)),
+              }).map((_, idx) => (
                 <button
                   key={OPTION_LABELS[idx]}
                   type="button"
@@ -154,7 +193,13 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
               triggerPowerHit()
             }
           }}
-          style={{ textAlign: 'center' }}
+          onTouchEnd={() => {
+            touchStartXRef.current = null
+          }}
+          onTouchCancel={() => {
+            touchStartXRef.current = null
+          }}
+          style={{ textAlign: 'center', touchAction: 'none', userSelect: 'none' }}
         >
           <div style={{ marginBottom: 10, fontWeight: 700 }}>
             红蓝大拔河 · 红方 {syncFrame.r} vs 蓝方 {syncFrame.b}
@@ -170,6 +215,8 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
               fontSize: 24,
               background: camp === 'red' ? 'var(--accent-red)' : 'var(--accent-blue)',
               color: '#fff',
+              touchAction: 'none',
+              userSelect: 'none',
             }}
           >
             {syncFrame.p === 'running'
@@ -186,8 +233,8 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
           </div>
           <button
             type="button"
-            disabled={syncFrame.p !== 'raining' || syncFrame.lb <= 0}
-            onClick={() => onSendWs({ type: 'grab_bag' })}
+            disabled={bagCooldown || syncFrame.p !== 'raining' || syncFrame.lb <= 0}
+            onClick={handleGrabBag}
             style={{
               width: '100%',
               height: 130,
@@ -197,7 +244,11 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
               color: '#fff',
             }}
           >
-            {syncFrame.p === 'raining' ? '点击抢拆幸运福袋！' : '发送祝福弹幕参与定格抽锦鲤'}
+            {syncFrame.p === 'raining'
+              ? bagCooldown
+                ? '抢拆中...'
+                : '点击抢拆幸运福袋！'
+              : '发送祝福弹幕参与定格抽锦鲤'}
           </button>
           {bagNotice && (
             <div style={{ marginTop: 10, color: 'var(--accent-gold)', fontWeight: 700 }}>

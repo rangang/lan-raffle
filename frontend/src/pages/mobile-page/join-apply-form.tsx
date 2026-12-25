@@ -32,8 +32,13 @@ export function JoinApplyForm({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
+    if (submitting) return
     if (!displayName.trim()) {
       setLocalError('请填写您的姓名或昵称')
+      return
+    }
+    if (requirePin && !entryPin.trim()) {
+      setLocalError('请输入大屏公布的 4 位数字口令')
       return
     }
     setSubmitting(true)
