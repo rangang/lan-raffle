@@ -17,15 +17,17 @@ export function QrJoinOverlay({ joinUrl, participantCount, visible }: QrJoinOver
 
   useEffect(() => {
     let active = true
-    if (joinUrl) {
-      QRCode.toDataURL(joinUrl, { width: 210, margin: 1 })
-        .then((url) => {
-          if (active) setQrDataUrl(url)
-        })
-        .catch(() => {
-          if (active) setQrDataUrl('')
-        })
+    if (!joinUrl) {
+      setQrDataUrl('')
+      return
     }
+    QRCode.toDataURL(joinUrl, { width: 210, margin: 1 })
+      .then((url) => {
+        if (active) setQrDataUrl(url)
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('')
+      })
     return () => {
       active = false
     }

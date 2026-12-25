@@ -53,11 +53,12 @@ export function StageGameArena({ game }: StageGameArenaProps) {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
           {game.question_options.map((opt, idx) => {
+            const optionCode = OPTION_CODES[idx] ?? String(idx + 1)
             const isCorrect = game.revealed_answer_index === idx
             const voteCount = game.option_counts[idx] ?? 0
             return (
               <div
-                key={`${OPTION_CODES[idx]}-${opt}`}
+                key={`${optionCode}-${opt}`}
                 style={{
                   padding: 24,
                   borderRadius: 16,
@@ -69,7 +70,7 @@ export function StageGameArena({ game }: StageGameArenaProps) {
                 }}
               >
                 <span>
-                  {OPTION_CODES[idx]}. {opt}
+                  {optionCode}. {opt}
                 </span>
                 <span style={{ color: 'var(--accent-gold)' }}>{voteCount} 票</span>
               </div>
@@ -93,8 +94,27 @@ export function StageGameArena({ game }: StageGameArenaProps) {
 
         <div
           style={{
-            height: 54,
-            borderRadius: 27,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'baseline',
+            marginBottom: 12,
+            padding: '0 6px',
+            fontSize: 28,
+            fontWeight: 900,
+          }}
+        >
+          <span style={{ color: 'var(--accent-red)' }}>
+            红方 {game.red_score}（{redPercent}%）
+          </span>
+          <span style={{ color: 'var(--accent-blue)' }}>
+            （{100 - redPercent}%）{game.blue_score} 蓝方
+          </span>
+        </div>
+
+        <div
+          style={{
+            height: 44,
+            borderRadius: 22,
             overflow: 'hidden',
             display: 'flex',
             border: '3px solid #fff',
@@ -105,31 +125,16 @@ export function StageGameArena({ game }: StageGameArenaProps) {
             style={{
               width: `${redPercent}%`,
               background: 'var(--accent-red)',
-              display: 'flex',
-              alignItems: 'center',
-              paddingLeft: 20,
-              fontSize: 24,
-              fontWeight: 900,
               transition: 'width 0.12s linear',
             }}
-          >
-            红方 {game.red_score}
-          </div>
+          />
           <div
             style={{
               width: `${100 - redPercent}%`,
               background: 'var(--accent-blue)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              paddingRight: 20,
-              fontSize: 24,
-              fontWeight: 900,
               transition: 'width 0.12s linear',
             }}
-          >
-            {game.blue_score} 蓝方
-          </div>
+          />
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 28 }}>

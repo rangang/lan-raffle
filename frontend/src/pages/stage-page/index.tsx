@@ -66,15 +66,20 @@ export default function StagePage() {
   )
 
   const fetchStageInit = useCallback(async () => {
-    const data = await requestJson<StageInitResponse>('/api/v1/stage/init')
-    setTitle(data.title)
-    setJoinUrl(data.join_url)
-    setAllowJoin(data.allow_join)
-    setParticipants(data.participants)
-    if (data.prizes[0]) {
-      setVisualTheme(data.prizes[0].visual_theme)
+    try {
+      const data = await requestJson<StageInitResponse>('/api/v1/stage/init')
+      setTitle(data.title)
+      setJoinUrl(data.join_url)
+      setAllowJoin(data.allow_join)
+      setParticipants(data.participants)
+      if (data.prizes[0]) {
+        setVisualTheme(data.prizes[0].visual_theme)
+      }
+      updateGameState(data.game)
+    } catch (error) {
+      // NOTE: 避免网络闪断引发未捕获 Promise Rejection，待 WebSocket 重连后自动重新拉取
+      console.error('Failed to initialize stage state:', error)
     }
-    updateGameState(data.game)
   }, [updateGameState])
 
   useEffect(() => {
@@ -98,16 +103,23 @@ export default function StagePage() {
       } else if (payload.type === 'new_barrage' && payload.barrage) {
         const item = payload.barrage as BarrageItem
         const current = gameStateRef.current
+        const existingBarrages = current.recent_barrages ?? []
         updateGameState({
           ...current,
-          recent_barrages: [...current.recent_barrages.slice(-14), item],
+          recent_barrages: [...existingBarrages.slice(-14), item],
         })
       }
     },
     [fetchStageInit, updateGameState],
   )
 
-  useLanWebSocket({ channelPath: '/ws/stage', onMessage: handleStageWs })
+  const { connected } = useLanWebSocket({ channelPath: '/ws/stage', onMessage: handleStageWs })
+
+  useEffect(() => {
+    if (connected) {
+      void fetchStageInit()
+    }
+  }, [connected, fetchStageInit])
 
   return (
     <div style={{ minHeight: '100vh', overflow: 'hidden', position: 'relative' }}>

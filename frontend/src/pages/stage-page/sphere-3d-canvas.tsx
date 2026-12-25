@@ -1,12 +1,23 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import type { ParticipantPublic, WinnerPublic } from '../../types/domain'
 
 const MAX_VISIBLE_SLOTS = 240
+const SPHERE_RADIUS = 185
+const MAX_FRAME_DELTA_SEC = 0.05
+const IDLE_ROTATION_RAD_PER_SEC = 0.72
+const SPOTLIGHT_ROTATION_RAD_PER_SEC = 0.12
 
 interface Sphere3dCanvasProps {
   participants: ParticipantPublic[]
   spotlightWinners: WinnerPublic[]
+}
+
+interface SpriteCacheEntry {
+  signature: string
+  texture: THREE.CanvasTexture
+  material: THREE.SpriteMaterial
+  sprite: THREE.Sprite
 }
 
 /**
@@ -34,7 +45,9 @@ function buildBadgeTexture(label: string, subLabel: string): THREE.CanvasTexture
     ctx.font = '20px sans-serif'
     ctx.fillText(subLabel.slice(0, 12), 128, 86)
   }
-  return new THREE.CanvasTexture(canvas)
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  return texture
 }
 
 /**
@@ -45,7 +58,10 @@ function buildBadgeTexture(label: string, subLabel: string): THREE.CanvasTexture
  */
 export function Sphere3dCanvas({ participants, spotlightWinners }: Sphere3dCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
-  // NOTE: 使用 Ref 在动画循环中动态切换转速，避免开奖特写显隐触发整个 WebGL 场景重建闪烁
+  const groupRef = useRef<THREE.Group | null>(null)
+  const cacheRef = useRef<Map<string, SpriteCacheEntry>>(new Map())
+  const [webglFailed, setWebglFailed] = useState<boolean>(false)
+  // NOTE: 使用 Ref 在动画循环中动态切换转速，避免开奖特写显隐触发任何场景重建
   const hasSpotlightRef = useRef<boolean>(spotlightWinners.length > 0)
 
   useEffect(() => {
@@ -60,62 +76,63 @@ export function Sphere3dCanvas({ participants, spotlightWinners }: Sphere3dCanva
     return Array.from({ length: MAX_VISIBLE_SLOTS }, (_, i) => participants[Math.floor(i * step)])
   }, [participants])
 
+  // NOTE: WebGLRenderer 与动画主循环仅在挂载时初始化一次，避免名单增量入池时销毁上下文与重置星球旋转角度
   useEffect(() => {
     const container = mountRef.current
     if (!container) return undefined
 
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+    } catch {
+      setWebglFailed(true)
+      return undefined
+    }
+
+    setWebglFailed(false)
     const width = container.clientWidth || window.innerWidth
     const height = container.clientHeight || window.innerHeight
     const scene = new THREE.Scene()
     const camera = new THREE.PerspectiveCamera(55, width / height, 0.1, 1000)
     camera.position.z = 420
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
     renderer.setSize(width, height)
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     container.appendChild(renderer.domElement)
 
     const group = new THREE.Group()
     scene.add(group)
+    groupRef.current = group
 
-    const textures: THREE.CanvasTexture[] = []
-    const materials: THREE.SpriteMaterial[] = []
-    const count = Math.max(1, visibleSlice.length)
-    const radius = 185
-
-    for (let i = 0; i < count; i += 1) {
-      const person = visibleSlice[i]
-      const tex = person
-        ? buildBadgeTexture(person.display_name, `${person.lucky_number} · ${person.group_name}`)
-        : buildBadgeTexture('虚位以待', '扫码加入奖池')
-      textures.push(tex)
-      const mat = new THREE.SpriteMaterial({ map: tex })
-      materials.push(mat)
-      const sprite = new THREE.Sprite(mat)
-
-      // NOTE: 斐波那契球面均匀分布算法
-      const phi = Math.acos(1 - (2 * (i + 0.5)) / count)
-      const theta = Math.PI * (1 + Math.sqrt(5)) * i
-      sprite.position.set(
-        radius * Math.sin(phi) * Math.cos(theta),
-        radius * Math.sin(phi) * Math.sin(theta),
-        radius * Math.cos(phi),
-      )
-      sprite.scale.set(44, 20, 1)
-      group.add(sprite)
+    let contextLost = false
+    const handleContextLost = (event: Event) => {
+      event.preventDefault()
+      contextLost = true
     }
+    const handleContextRestored = () => {
+      contextLost = false
+    }
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost)
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored)
 
     let frameId = 0
-    const animate = () => {
+    let lastTime = performance.now()
+    const animate = (now: number) => {
       frameId = window.requestAnimationFrame(animate)
-      group.rotation.y += hasSpotlightRef.current ? 0.002 : 0.012
-      group.rotation.x = Math.sin(Date.now() * 0.0005) * 0.12
+      const dt = Math.min(Math.max((now - lastTime) / 1000, 0), MAX_FRAME_DELTA_SEC)
+      lastTime = now
+      if (contextLost) return
+
+      const speed = hasSpotlightRef.current
+        ? SPOTLIGHT_ROTATION_RAD_PER_SEC
+        : IDLE_ROTATION_RAD_PER_SEC
+      group.rotation.y += speed * dt
+      group.rotation.x = Math.sin(now * 0.0005) * 0.12
       renderer.render(scene, camera)
     }
-    animate()
+    frameId = window.requestAnimationFrame(animate)
 
     const handleResize = () => {
-      if (!container) return
       const w = container.clientWidth || window.innerWidth
       const h = container.clientHeight || window.innerHeight
       camera.aspect = w / h
@@ -127,18 +144,105 @@ export function Sphere3dCanvas({ participants, spotlightWinners }: Sphere3dCanva
     return () => {
       window.cancelAnimationFrame(frameId)
       window.removeEventListener('resize', handleResize)
-      textures.forEach((t) => t.dispose())
-      materials.forEach((m) => m.dispose())
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost)
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored)
+
+      cacheRef.current.forEach((entry) => {
+        group.remove(entry.sprite)
+        entry.texture.dispose()
+        entry.material.dispose()
+      })
+      cacheRef.current.clear()
+      groupRef.current = null
+
       renderer.dispose()
+      renderer.forceContextLoss()
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement)
       }
     }
-  }, [visibleSlice])
+  }, [])
+
+  // NOTE: 仅增量复用与更新 Sprite 槽位并重排斐波那契球面坐标，不重建 WebGLRenderer
+  useEffect(() => {
+    const group = groupRef.current
+    if (!group || webglFailed) return
+
+    const cache = cacheRef.current
+    const targetSlots =
+      visibleSlice.length > 0
+        ? visibleSlice.map((person) => ({
+            key: String(person.id),
+            label: person.display_name,
+            subLabel: `${person.lucky_number} · ${person.group_name}`,
+          }))
+        : [{ key: '__placeholder__', label: '虚位以待', subLabel: '扫码加入奖池' }]
+
+    const activeKeys = new Set(targetSlots.map((slot) => slot.key))
+    cache.forEach((entry, key) => {
+      if (!activeKeys.has(key)) {
+        group.remove(entry.sprite)
+        entry.texture.dispose()
+        entry.material.dispose()
+        cache.delete(key)
+      }
+    })
+
+    const count = targetSlots.length
+    for (let i = 0; i < count; i += 1) {
+      const slot = targetSlots[i]
+      const signature = `${slot.label}|${slot.subLabel}`
+      let entry = cache.get(slot.key)
+
+      if (!entry) {
+        const texture = buildBadgeTexture(slot.label, slot.subLabel)
+        const material = new THREE.SpriteMaterial({ map: texture })
+        const sprite = new THREE.Sprite(material)
+        sprite.scale.set(44, 20, 1)
+        group.add(sprite)
+        entry = { signature, texture, material, sprite }
+        cache.set(slot.key, entry)
+      } else if (entry.signature !== signature) {
+        const nextTexture = buildBadgeTexture(slot.label, slot.subLabel)
+        entry.texture.dispose()
+        entry.texture = nextTexture
+        entry.material.map = nextTexture
+        entry.material.needsUpdate = true
+        entry.signature = signature
+      }
+
+      // NOTE: 斐波那契球面均匀分布算法
+      const phi = Math.acos(1 - (2 * (i + 0.5)) / count)
+      const theta = Math.PI * (1 + Math.sqrt(5)) * i
+      entry.sprite.position.set(
+        SPHERE_RADIUS * Math.sin(phi) * Math.cos(theta),
+        SPHERE_RADIUS * Math.sin(phi) * Math.sin(theta),
+        SPHERE_RADIUS * Math.cos(phi),
+      )
+    }
+  }, [visibleSlice, webglFailed])
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: 'calc(100vh - 96px)' }}>
-      <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
+    <div style={{ position: 'relative', width: '100%', height: 'calc(100vh - 84px)' }}>
+      {webglFailed ? (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 22,
+            color: 'var(--accent-gold)',
+            padding: 32,
+            textAlign: 'center',
+          }}
+        >
+          当前设备暂不支持 WebGL 3D 渲染，请点击右上角「切换 3D星球 / 大转盘」使用 2D 幸运大转盘
+        </div>
+      ) : (
+        <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
+      )}
       {spotlightWinners.length > 0 && (
         <div
           style={{
