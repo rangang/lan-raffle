@@ -1,8 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Allow dual-screen stage window management and IPC commands",
-  "windows": ["console", "stage"],
+  "description": "Allow console window dual-screen management and IPC commands on local and production localhost origins",
+  "windows": ["console"],
+  "remote": {
+    "urls": ["http://127.0.0.1:8765/*"]
+  },
   "permissions": [
     "core:default",
     "core:window:default",
