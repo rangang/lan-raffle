@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { computeJitterReconnectDelay } from '../hooks/use-lan-web-socket'
 
@@ -8,5 +11,62 @@ describe('useLanWebSocket jitter backoff', () => {
       expect(delay).toBeGreaterThanOrEqual(500)
       expect(delay).toBeLessThanOrEqual(8500)
     }
+  })
+})
+
+describe('Mobile H5 bundle budget (< 120KB Gzip & zero Three.js leak)', () => {
+  it('isolates stage-three-vendor away from mobile entry chunks', () => {
+    const distDir = path.resolve(__dirname, '../../dist')
+    const assetsDir = path.join(distDir, 'assets')
+    if (!fs.existsSync(assetsDir)) {
+      return
+    }
+
+    // 确认入口 HTML 未预加载或引入 Three.js 独立包
+    const indexHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8')
+    expect(indexHtml).not.toContain('stage-three-vendor')
+
+    const files = fs.readdirSync(assetsDir)
+    const threeVendorChunks = files.filter(
+      (f) => f.endsWith('.js') && f.includes('stage-three-vendor'),
+    )
+    expect(threeVendorChunks.length).toBeGreaterThan(0)
+
+    const mobileChunks = files.filter(
+      (f) => f.endsWith('.js') && !f.includes('stage') && !f.includes('console'),
+    )
+    expect(mobileChunks.length).toBeGreaterThan(0)
+
+    let totalGzipBytes = 0
+    for (const file of mobileChunks) {
+      const raw = fs.readFileSync(path.join(assetsDir, file))
+      const text = raw.toString('utf-8')
+      if (file.startsWith('index-')) {
+        // NOTE: Vite 6 路由入口的 __vite__mapDeps 包含全局懒加载路由映射表，
+        // 校验入口绝不静态 import Three.js，且 mobile-page 的懒加载预取依赖索引不含 stage-three-vendor
+        expect(text).not.toMatch(/\bfrom\s*["'][^"']*stage-three-vendor/)
+        const depsMatch = text.match(/m\.f=\[([^\]]+)\]/)
+        const mobileDepsMatch = text.match(
+          /import\(["']\.\/mobile-page-[^"']+["']\),\s*__vite__mapDeps\(\[([0-9,\s]+)\]\)/,
+        )
+        if (depsMatch && mobileDepsMatch) {
+          const allDeps = JSON.parse(`[${depsMatch[1]}]`) as string[]
+          const mobileDepIndices = mobileDepsMatch[1]
+            .split(',')
+            .map((n) => Number(n.trim()))
+          const mobileResolvedDeps = mobileDepIndices.map((idx) => allDeps[idx] || '')
+          expect(mobileResolvedDeps.some((dep) => dep.includes('stage-three-vendor'))).toBe(false)
+        }
+      } else {
+        expect(text).not.toContain('stage-three-vendor')
+      }
+      totalGzipBytes += zlib.gzipSync(raw).byteLength
+    }
+
+    const totalGzipKb = (totalGzipBytes / 1024).toFixed(2)
+    console.info(
+      `[bundle-budget] mobileChunks=${mobileChunks.join(', ')} | totalGzip=${totalGzipKb} KB (${totalGzipBytes} B)`,
+    )
+    expect(totalGzipBytes).toBeLessThan(120 * 1024)
   })
 })
