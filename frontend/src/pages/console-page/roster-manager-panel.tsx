@@ -1,4 +1,4 @@
-import { ChangeEvent, useEffect, useMemo, useState } from 'react'
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { requestJson } from '../../services/api-client'
 import type { JoinMode, ParticipantAdmin, ScenePreset, SessionConfig } from '../../types/domain'
 
@@ -26,6 +26,7 @@ export function RosterManagerPanel({ session, roster, onRefresh }: RosterManager
   const [scrollTop, setScrollTop] = useState<number>(0)
   const [onlyPending, setOnlyPending] = useState<boolean>(false)
   const [statusNotice, setStatusNotice] = useState<string>('')
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
 
   // NOTE: 当后端场次配置变更或执行快照恢复后，同步最新字段到本地表单状态
   useEffect(() => {
@@ -52,6 +53,25 @@ export function RosterManagerPanel({ session, roster, onRefresh }: RosterManager
     () => roster.filter((p) => p.review_status === 'pending').map((p) => p.id),
     [roster],
   )
+
+  // NOTE: 列表长度缩减时夹紧滚动偏移量，防止切换筛选或批量审核后视窗落在空白区域
+  useEffect(() => {
+    const maxScroll = Math.max(0, filteredList.length * ROW_HEIGHT - VIEWPORT_HEIGHT)
+    if (scrollTop > maxScroll) {
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = maxScroll
+      }
+      setScrollTop(maxScroll)
+    }
+  }, [filteredList.length, scrollTop])
+
+  const handleToggleOnlyPending = () => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0
+    }
+    setScrollTop(0)
+    setOnlyPending((prev) => !prev)
+  }
 
   const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 2)
   const visibleCount = Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT) + 4
@@ -188,7 +208,7 @@ export function RosterManagerPanel({ session, roster, onRefresh }: RosterManager
         )}
         <button
           type="button"
-          onClick={() => setOnlyPending((prev) => !prev)}
+          onClick={handleToggleOnlyPending}
           style={{ padding: '8px 12px', background: 'var(--bg-card)', color: '#fff' }}
         >
           {onlyPending ? '显示全部名单' : `仅看待审(${pendingIds.length})`}
@@ -203,6 +223,7 @@ export function RosterManagerPanel({ session, roster, onRefresh }: RosterManager
 
       {/* 定高虚拟滚动容器 */}
       <div
+        ref={scrollContainerRef}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         style={{
           height: VIEWPORT_HEIGHT,

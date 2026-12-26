@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRaffleController } from '../../hooks/use-raffle-controller'
 import { requestJson } from '../../services/api-client'
 import type { PrizeTierItem, VisualTheme, WinnerAdmin } from '../../types/domain'
@@ -34,6 +34,10 @@ export function RaffleControlPanel({
   const [redeemInput, setRedeemInput] = useState<string>('')
   const [selectedSnapshot, setSelectedSnapshot] = useState<string>(snapshots[0] || '')
   const [statusNotice, setStatusNotice] = useState<string>('')
+  const [restoring, setRestoring] = useState<boolean>(false)
+  const [forfeitingId, setForfeitingId] = useState<number | null>(null)
+  const restoringLockRef = useRef<boolean>(false)
+  const forfeitingLockRef = useRef<boolean>(false)
 
   // NOTE: 快照列表刷新时，若当前选中项已不在列表中，自动回退选中最新快照
   useEffect(() => {
@@ -62,11 +66,16 @@ export function RaffleControlPanel({
 
   const handleDraw = async (prizeId: number) => {
     setStatusNotice('')
+    // NOTE: 勾选仅抽幸存者但当前无幸存者时显式拦截，绝不静默回退全员抽奖
+    if (onlySurvivors && survivorIds.length === 0) {
+      setStatusNotice('当前没有一站到底幸存者，无法按幸存者池开奖')
+      return
+    }
     try {
       await executeDraw({
         prize_tier_id: prizeId,
         require_currently_online: requireOnline,
-        candidate_participant_ids: onlySurvivors && survivorIds.length > 0 ? survivorIds : undefined,
+        candidate_participant_ids: onlySurvivors ? survivorIds : undefined,
       })
     } catch (err) {
       setStatusNotice(err instanceof Error ? err.message : '开奖失败')
@@ -74,12 +83,20 @@ export function RaffleControlPanel({
   }
 
   const handleForfeitAndRedraw = async (winRecordId: number) => {
+    if (forfeitingLockRef.current) return
+    const confirmed = window.confirm('确认将该中奖者标记为缺席作废，并立即补抽 1 人？')
+    if (!confirmed) return
+    forfeitingLockRef.current = true
+    setForfeitingId(winRecordId)
     setStatusNotice('')
     try {
       const replacement = await forfeitAndRedraw(winRecordId, requireOnline)
       setStatusNotice(`已作废原记录并补抽：${replacement.display_name} (${replacement.lucky_number})`)
     } catch (err) {
       setStatusNotice(err instanceof Error ? err.message : '缺席作废并补抽失败')
+    } finally {
+      forfeitingLockRef.current = false
+      setForfeitingId(null)
     }
   }
 
@@ -97,7 +114,13 @@ export function RaffleControlPanel({
 
   const handleRestoreSnapshot = async () => {
     const snap = selectedSnapshot || snapshots[0]
-    if (!snap) return
+    if (!snap || restoringLockRef.current) return
+    const confirmed = window.confirm(
+      `确认将全场数据回滚至快照 ${snap}？当前未备份进度将被覆盖。`,
+    )
+    if (!confirmed) return
+    restoringLockRef.current = true
+    setRestoring(true)
     setStatusNotice('')
     try {
       await requestJson('/api/v1/admin/snapshots/restore', {
@@ -108,6 +131,9 @@ export function RaffleControlPanel({
       await onRefresh()
     } catch (err) {
       setStatusNotice(err instanceof Error ? err.message : '恢复快照失败')
+    } finally {
+      restoringLockRef.current = false
+      setRestoring(false)
     }
   }
 
@@ -230,10 +256,11 @@ export function RaffleControlPanel({
         </select>
         <button
           type="button"
+          disabled={restoring || snapshots.length === 0}
           onClick={() => void handleRestoreSnapshot()}
           style={{ padding: '8px 12px', background: 'var(--bg-card)', color: '#fff' }}
         >
-          恢复快照
+          {restoring ? '恢复中...' : '恢复快照'}
         </button>
       </div>
 
@@ -262,10 +289,11 @@ export function RaffleControlPanel({
             {win.status === 'valid' && (
               <button
                 type="button"
+                disabled={forfeitingId !== null}
                 onClick={() => void handleForfeitAndRedraw(win.win_record_id)}
                 style={{ padding: '3px 8px', background: 'var(--accent-red)', color: '#fff' }}
               >
-                缺席作废并补抽1人
+                {forfeitingId === win.win_record_id ? '补抽中...' : '缺席作废并补抽1人'}
               </button>
             )}
           </div>

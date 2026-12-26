@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { requestJson } from '../../services/api-client'
 import type { StageGameState } from '../../types/domain'
 
@@ -18,8 +18,14 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
   const [correctIndex, setCorrectIndex] = useState<number>(1)
   const [bagQuota, setBagQuota] = useState<number>(20)
   const [statusNotice, setStatusNotice] = useState<string>('')
+  const [busy, setBusy] = useState<boolean>(false)
+  const busyRef = useRef<boolean>(false)
 
   const sendCommand = async (body: Record<string, unknown>) => {
+    // NOTE: 同步 ref 锁防止同帧双击重复下发切场或结算指令
+    if (busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
     setStatusNotice('')
     try {
       await requestJson('/api/v1/admin/game/command', {
@@ -29,6 +35,9 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
       await onRefresh()
     } catch (err) {
       setStatusNotice(err instanceof Error ? err.message : '发送游戏导播指令失败')
+    } finally {
+      busyRef.current = false
+      setBusy(false)
     }
   }
 
@@ -61,6 +70,7 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
         </h3>
         <button
           type="button"
+          disabled={busy}
           onClick={() => void sendCommand({ action: 'reset_to_idle' })}
           style={{ padding: '6px 14px', background: 'var(--bg-card)', color: '#fff' }}
         >
@@ -104,6 +114,7 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
             </select>
             <button
               type="button"
+              disabled={busy}
               onClick={() => void handlePushQuiz()}
               style={{ flex: 1, padding: '8px 0', background: 'var(--accent-blue)', color: '#fff' }}
             >
@@ -111,6 +122,7 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={() => void sendCommand({ action: 'quiz_reveal_answer' })}
               style={{
                 flex: 1,
@@ -135,6 +147,7 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
           <div style={{ display: 'flex', gap: 8 }}>
             <button
               type="button"
+              disabled={busy}
               onClick={() => void sendCommand({ action: 'tug_start', duration_sec: 30 })}
               style={{ flex: 1, padding: '10px 0', background: 'var(--accent-red)', color: '#fff' }}
             >
@@ -142,6 +155,7 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={() =>
                 void sendCommand({ action: 'tug_finish', double_winner_camp_weight: true })
               }
@@ -172,6 +186,7 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
             />
             <button
               type="button"
+              disabled={busy}
               onClick={() =>
                 void sendCommand({ action: 'lucky_bag_start', bag_reward_quota: bagQuota })
               }
@@ -182,6 +197,7 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
           </div>
           <button
             type="button"
+            disabled={busy}
             onClick={() => void sendCommand({ action: 'freeze_barrage_draw' })}
             style={{
               width: '100%',

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDualScreen } from '../../hooks/use-dual-screen'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
-import { requestJson } from '../../services/api-client'
+import { ApiError, requestJson } from '../../services/api-client'
 import type { AdminDashboardPayload } from '../../types/domain'
 import { GameDirectorPanel } from './game-director-panel'
 import { NetworkHealthBanner } from './network-health-banner'
@@ -18,15 +18,25 @@ export default function ConsolePage() {
   const [devBootstrapToken, setDevBootstrapToken] = useState<string>('')
   const [authError, setAuthError] = useState<string>('')
   const [bannerError, setBannerError] = useState<string>('')
+  const requestSeqRef = useRef<number>(0)
   const { launchStageScreen } = useDualScreen()
 
   const loadDashboard = useCallback(async () => {
+    // NOTE: 通过递增请求序号丢弃并发乱序到达的旧响应，避免旧数据覆盖最新看板状态
+    const seq = ++requestSeqRef.current
     try {
       const data = await requestJson<AdminDashboardPayload>('/api/v1/admin/dashboard')
+      if (seq !== requestSeqRef.current) return
       setDashboard(data)
       setNeedsAuth(false)
-    } catch {
-      setNeedsAuth(true)
+      setBannerError('')
+    } catch (err) {
+      if (seq !== requestSeqRef.current) return
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setNeedsAuth(true)
+        return
+      }
+      setBannerError(err instanceof Error ? err.message : '加载导播看板失败，请检查后端连接')
     }
   }, [])
 
@@ -147,7 +157,28 @@ export default function ConsolePage() {
   }
 
   if (!dashboard) {
-    return <div style={{ padding: 32 }}>正在加载导播控制台...</div>
+    return (
+      <div style={{ padding: 32 }}>
+        <div>正在加载导播控制台...</div>
+        {bannerError && (
+          <div style={{ color: 'var(--accent-red)', fontSize: 13, marginTop: 10 }}>
+            {bannerError}
+            <button
+              type="button"
+              onClick={() => void loadDashboard()}
+              style={{
+                marginLeft: 12,
+                padding: '4px 10px',
+                background: 'var(--bg-card)',
+                color: '#fff',
+              }}
+            >
+              重试
+            </button>
+          </div>
+        )}
+      </div>
+    )
   }
 
   return (
