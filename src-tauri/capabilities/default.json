@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Allow dual-screen stage window management and IPC commands",
+  "windows": ["console", "stage"],
+  "permissions": [
+    "core:default",
+    "core:window:default",
+    "core:window:allow-create",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-set-focus"
+  ]
+}
