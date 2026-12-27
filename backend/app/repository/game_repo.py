@@ -1,5 +1,6 @@
 import json
-from typing import Any, Dict
+from typing import Any, Dict, List
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.model.entities import GameRound
@@ -24,3 +25,15 @@ async def archive_game_round(
     await db.commit()
     await db.refresh(entity)
     return entity
+
+
+async def list_game_rounds(db: AsyncSession, session_id: int) -> List[GameRound]:
+    """
+    按 ID 升序查询本场次全部已归档互动游戏回合
+    """
+    res = await db.execute(
+        select(GameRound)
+        .where(GameRound.session_id == session_id)
+        .order_by(GameRound.id.asc())
+    )
+    return list(res.scalars().all())

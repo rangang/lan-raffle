@@ -56,3 +56,24 @@ class SnapshotRestoreRequest(BaseModel):
     """快照恢复请求"""
 
     snapshot_name: str
+
+
+class BenchmarkRequest(BaseModel):
+    """内置虚拟观众并发协程压测请求"""
+
+    virtual_users: int = Field(default=1000, ge=50, le=2000)
+    rounds_per_user: int = Field(default=3, ge=1, le=10)
+
+
+class BenchmarkReport(BaseModel):
+    """千人级虚拟观众压测自检报告"""
+
+    virtual_users: int
+    total_messages: int
+    duration_ms: float
+    throughput_msg_per_sec: float
+    p95_latency_ms: float
+    rss_memory_mb: float
+    fd_soft_limit: int
+    passed: bool
+    notes: List[str]

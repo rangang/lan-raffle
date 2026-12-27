@@ -15,11 +15,20 @@ from app.schema.raffle_schema import (
     WinnerAdminView,
 )
 from app.schema.session_schema import (
+    BenchmarkReport,
+    BenchmarkRequest,
     SessionResponse,
     SessionUpdateRequest,
     SnapshotRestoreRequest,
 )
-from app.service import auth_service, raffle_service, roster_service, session_service
+from app.service import (
+    auth_service,
+    loadtest_service,
+    raffle_service,
+    report_service,
+    roster_service,
+    session_service,
+)
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 HOST_COOKIE_NAME = "lan_host_token"
@@ -370,3 +379,47 @@ async def restore_snapshot_endpoint(
     request.app.state.game_engine.sync_roster_cache(approved)
     await request.app.state.broadcast_hub.broadcast_to_stage({"type": "roster_refreshed"})
     return {"restored": True}
+
+
+@router.get("/reports/export")
+async def export_session_report_endpoint(
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    db: AsyncSession = Depends(get_db),
+    settings: AppSettings = Depends(get_app_settings),
+) -> Response:
+    """导出当前活动全景复盘多 Sheet Excel (.xlsx) 报表"""
+    try:
+        xlsx_bytes, filename = await report_service.export_session_report_xlsx(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+        )
+    except PermissionError as exc:
+        raise _translate_service_error(exc) from exc
+
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/system/benchmark", response_model=BenchmarkReport)
+async def run_system_benchmark_endpoint(
+    payload: BenchmarkRequest,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    settings: AppSettings = Depends(get_app_settings),
+) -> BenchmarkReport:
+    """运行隔离沙箱内的千人级虚拟观众并发协程压测自检"""
+    try:
+        return await loadtest_service.run_virtual_audience_benchmark(
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            payload=payload,
+        )
+    except PermissionError as exc:
+        raise _translate_service_error(exc) from exc
