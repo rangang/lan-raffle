@@ -58,6 +58,24 @@ async def find_preset_whitelist_match(
     return res.scalar_one_or_none()
 
 
+async def find_occupied_identifier(
+    db: AsyncSession,
+    session_id: int,
+    identifier_code: str,
+) -> Optional[Participant]:
+    """
+    查询同一场次下已被非驳回状态设备绑定的小票号或标识码，用于门店防刷重复占用拦截
+    """
+    stmt = select(Participant).where(
+        Participant.session_id == session_id,
+        Participant.identifier_code == identifier_code,
+        Participant.review_status != "rejected",
+        Participant.session_token.is_not(None),
+    )
+    res = await db.execute(stmt.limit(1))
+    return res.scalar_one_or_none()
+
+
 async def create_participant(db: AsyncSession, entity: Participant) -> Participant:
     """
     插入新参与者记录

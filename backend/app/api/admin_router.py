@@ -297,9 +297,9 @@ async def redeem_code_endpoint(
     db: AsyncSession = Depends(get_db),
     settings: AppSettings = Depends(get_app_settings),
 ) -> WinnerAdminView:
-    """核销 6 位中奖验证码"""
+    """核销 6 位中奖验证码并向中奖者手机实时单播核销完成状态"""
     try:
-        return await raffle_service.redeem_winner_code(
+        redeemed = await raffle_service.redeem_winner_code(
             db=db,
             settings=settings,
             client_host=extract_client_host(request),
@@ -308,6 +308,16 @@ async def redeem_code_endpoint(
         )
     except (PermissionError, ValueError) as exc:
         raise _translate_service_error(exc) from exc
+
+    await request.app.state.broadcast_hub.unicast_to_participant(
+        redeemed.participant_id,
+        {
+            "type": "ticket_redeemed",
+            "win_record_id": redeemed.win_record_id,
+            "redemption_code": redeemed.redemption_code,
+        },
+    )
+    return redeemed
 
 
 @router.post("/game/command", response_model=StageGameStateView)

@@ -10,6 +10,7 @@ import uvicorn
 from app.api import admin_router, participant_router, stage_router, ws_gateway
 from app.core.config import AppSettings, get_settings
 from app.core.logger import get_logger
+from app.core.rate_limiter import SlidingWindowRateLimiter
 from app.core.system_tuning import ensure_high_file_descriptor_limit
 from app.model.base import Base, create_session_factory, create_wal_async_engine
 import app.model.entities  # noqa: F401
@@ -63,6 +64,10 @@ def create_app(custom_settings: Optional[AppSettings] = None) -> FastAPI:
         app_instance.state.session_factory = create_session_factory(db_engine)
         app_instance.state.broadcast_hub = AsymmetricBroadcastHub()
         app_instance.state.game_engine = InMemoryGameEngine()
+        app_instance.state.apply_rate_limiter = SlidingWindowRateLimiter(
+            max_requests=5,
+            window_seconds=60.0,
+        )
 
         tick_task = asyncio.create_task(
             _asymmetric_tick_loop(

@@ -161,6 +161,20 @@ async def import_roster_file(
     return imported_count
 
 
+async def has_valid_participant_token(
+    db: AsyncSession,
+    cookie_token: Optional[str],
+) -> bool:
+    """
+    判断手机端携带的 Cookie 令牌是否对应当前活跃场次的已绑定参与者
+    """
+    if not cookie_token:
+        return False
+    active_session = await session_repo.get_or_create_active_session(db)
+    existing = await participant_repo.find_by_token(db, cookie_token)
+    return existing is not None and existing.session_id == active_session.id
+
+
 async def apply_to_pool(
     db: AsyncSession,
     payload: ParticipantApplyRequest,
@@ -212,6 +226,16 @@ async def apply_to_pool(
         initial_status = "pending"
     else:
         initial_status = "approved"
+
+    # NOTE: 门店防刷校验，防止同一小票号/标识码被多台手机重复占用刷号
+    if clean_code:
+        occupied = await participant_repo.find_occupied_identifier(
+            db,
+            session_id=active_session.id,
+            identifier_code=clean_code,
+        )
+        if occupied is not None:
+            raise ValueError("该小票号或标识码已被其他设备使用，请勿重复提交")
 
     red_count, blue_count = await participant_repo.count_camps(db, active_session.id)
     camp = _choose_balanced_camp(red_count, blue_count)
