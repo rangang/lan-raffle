@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LanIcon, SparkIcon, TrophyIcon, UsersIcon } from '../../components/icons'
 import { useGameThrottleRender } from '../../hooks/use-game-throttle-render'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
+import { useStageAudio } from '../../hooks/use-stage-audio'
 import { requestJson } from '../../services/api-client'
 import type {
+  ActiveGameType,
   BarrageItem,
   ParticipantPublic,
   PrizeTierItem,
@@ -11,6 +13,7 @@ import type {
   VisualTheme,
   WinnerPublic,
 } from '../../types/domain'
+import { applyThemeSkin, loadSavedThemeSkin, subscribeThemeSkinSync } from '../../utils/theme-skin'
 import { LuckyWheelCanvas } from './lucky-wheel-canvas'
 import { QrJoinOverlay } from './qr-join-overlay'
 import { Sphere3dCanvas } from './sphere-3d-canvas'
@@ -72,6 +75,34 @@ export default function StagePage() {
 
   const gameStateRef = useRef<StageGameState>(EMPTY_GAME)
   const hasConnectedOnceRef = useRef<boolean>(false)
+  const prevWinnerSigRef = useRef<string>('')
+  const prevActiveGameRef = useRef<ActiveGameType | null>(null)
+
+  const { masterMuted, toggleMasterMuted, playFanfare, playCueSfx } = useStageAudio(true)
+
+  useEffect(() => {
+    applyThemeSkin(loadSavedThemeSkin())
+    return subscribeThemeSkinSync()
+  }, [])
+
+  useEffect(() => {
+    const winnerSig = spotlightWinners.map((w) => w.win_record_id).join(',')
+    if (winnerSig && winnerSig !== prevWinnerSigRef.current) {
+      playFanfare()
+    }
+    prevWinnerSigRef.current = winnerSig
+  }, [spotlightWinners, playFanfare])
+
+  useEffect(() => {
+    if (prevActiveGameRef.current === null) {
+      prevActiveGameRef.current = gameState.active_game
+      return
+    }
+    if (prevActiveGameRef.current !== gameState.active_game) {
+      prevActiveGameRef.current = gameState.active_game
+      playCueSfx('switch')
+    }
+  }, [gameState.active_game, playCueSfx])
 
   const updateGameState = useCallback(
     (nextState: StageGameState) => {
@@ -205,6 +236,15 @@ export default function StagePage() {
               {onlineCount} 人
             </strong>
           </div>
+          <button
+            type="button"
+            onClick={toggleMasterMuted}
+            className={`btn ${masterMuted ? 'btn-secondary' : 'btn-primary'}`}
+            style={{ borderRadius: 999, padding: '7px 14px', fontSize: 12 }}
+            aria-pressed={!masterMuted}
+          >
+            {masterMuted ? '音效：已静音（点此解锁）' : '音效：已开启'}
+          </button>
         </div>
       </header>
 

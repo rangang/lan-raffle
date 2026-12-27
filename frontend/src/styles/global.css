@@ -46,6 +46,60 @@
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* 变体 A：暗夜极光·赛博盛典 (Midnight Aurora) */
+[data-theme="aurora"] {
+  --surface: #060913;
+  --surface-low: #0d1324;
+  --surface-container: #141d35;
+  --surface-high: #1b2746;
+  --surface-highest: #24335a;
+  --surface-glass: rgba(13, 19, 36, 0.8);
+  --surface-glass-deep: rgba(6, 9, 19, 0.9);
+
+  --primary: #67e8f9;
+  --on-primary: #04131c;
+  --primary-container: #22d3ee;
+  --secondary: #a78bfa;
+  --secondary-container: #1c193a;
+  --on-secondary-container: #e0d7ff;
+  --champagne-gradient: linear-gradient(135deg, #67e8f9 0%, #38bdf8 48%, #a78bfa 100%);
+  --champagne-text: linear-gradient(180deg, #f8fafc 0%, #67e8f9 55%, #a78bfa 100%);
+
+  --on-surface: #f1f5f9;
+  --on-surface-soft: #e2e8f0;
+  --on-surface-variant: #94a3b8;
+  --outline-variant: #233252;
+  --outline-subtle: rgba(103, 232, 249, 0.18);
+  --outline-strong: rgba(103, 232, 249, 0.48);
+}
+
+/* 变体 C：液态钛银·空间玻璃 (Liquid Titanium Glass) */
+[data-theme="liquid"] {
+  --surface: #0e1117;
+  --surface-low: #161b24;
+  --surface-container: #1f2633;
+  --surface-high: #283142;
+  --surface-highest: #323d52;
+  --surface-glass: rgba(22, 27, 36, 0.78);
+  --surface-glass-deep: rgba(14, 17, 23, 0.88);
+
+  --primary: #e2e8f0;
+  --on-primary: #0f172a;
+  --primary-container: #cbd5e1;
+  --secondary: #7dd3fc;
+  --secondary-container: #1e293b;
+  --on-secondary-container: #e0f2fe;
+  --champagne-gradient: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 50%, #7dd3fc 100%);
+  --champagne-text: linear-gradient(180deg, #ffffff 0%, #e2e8f0 56%, #7dd3fc 100%);
+
+  --on-surface: #f8fafc;
+  --on-surface-soft: #e2e8f0;
+  --on-surface-variant: #94a3b8;
+  --outline-variant: #303a4b;
+  --outline-subtle: rgba(226, 232, 240, 0.18);
+  --outline-strong: rgba(125, 211, 252, 0.45);
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -84,6 +138,54 @@ body {
     radial-gradient(ellipse 54% 48% at 50% 48%, rgba(243, 198, 182, 0.14) 0%, rgba(168, 42, 68, 0.08) 45%, rgba(20, 7, 11, 0) 76%),
     radial-gradient(circle at 50% 0%, rgba(245, 208, 169, 0.09) 0%, rgba(20, 7, 11, 0) 58%),
     var(--surface);
+}
+
+/* 暗夜极光聚光灯与玻璃容器覆写 */
+[data-theme="aurora"] .stage-spotlight {
+  background:
+    radial-gradient(ellipse 56% 48% at 50% 46%, rgba(103, 232, 249, 0.16) 0%, rgba(167, 139, 250, 0.1) 44%, rgba(6, 9, 19, 0) 76%),
+    radial-gradient(circle at 50% 0%, rgba(167, 139, 250, 0.14) 0%, rgba(6, 9, 19, 0) 58%),
+    var(--surface);
+}
+
+[data-theme="aurora"] .velvet-rim-card {
+  background: linear-gradient(145deg, rgba(20, 29, 53, 0.9) 0%, rgba(13, 19, 36, 0.96) 100%);
+  border: 1px solid rgba(103, 232, 249, 0.36);
+  box-shadow: 0 18px 44px rgba(2, 6, 23, 0.62), inset 0 1px 0 rgba(103, 232, 249, 0.3);
+}
+
+[data-theme="aurora"] .velvet-surface,
+[data-theme="aurora"] .pill-badge {
+  background: rgba(13, 19, 36, 0.82);
+}
+
+[data-theme="aurora"] .sphere-core-glow {
+  background: radial-gradient(circle at 38% 32%, rgba(103, 232, 249, 0.22) 0%, rgba(167, 139, 250, 0.14) 46%, rgba(6, 9, 19, 0.95) 78%);
+  box-shadow: 0 0 88px rgba(103, 232, 249, 0.18), inset 0 0 42px rgba(167, 139, 250, 0.14);
+}
+
+/* 液态钛银光学折射聚光灯与空间玻璃容器覆写 */
+[data-theme="liquid"] .stage-spotlight {
+  background:
+    radial-gradient(ellipse 56% 48% at 50% 46%, rgba(226, 232, 240, 0.14) 0%, rgba(125, 211, 252, 0.1) 44%, rgba(14, 17, 23, 0) 76%),
+    radial-gradient(circle at 50% 0%, rgba(125, 211, 252, 0.12) 0%, rgba(14, 17, 23, 0) 58%),
+    var(--surface);
+}
+
+[data-theme="liquid"] .velvet-rim-card {
+  background: linear-gradient(145deg, rgba(31, 38, 51, 0.86) 0%, rgba(22, 27, 36, 0.94) 100%);
+  border: 1px solid rgba(226, 232, 240, 0.32);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(248, 250, 252, 0.32);
+}
+
+[data-theme="liquid"] .velvet-surface,
+[data-theme="liquid"] .pill-badge {
+  background: rgba(22, 27, 36, 0.8);
+}
+
+[data-theme="liquid"] .sphere-core-glow {
+  background: radial-gradient(circle at 38% 32%, rgba(226, 232, 240, 0.2) 0%, rgba(125, 211, 252, 0.12) 46%, rgba(14, 17, 23, 0.95) 78%);
+  box-shadow: 0 0 88px rgba(125, 211, 252, 0.16), inset 0 0 42px rgba(248, 250, 252, 0.12);
 }
 
 /* 玫瑰金微光描边丝绒卡 */

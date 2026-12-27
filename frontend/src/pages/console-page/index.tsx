@@ -4,12 +4,14 @@ import { useDualScreen } from '../../hooks/use-dual-screen'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
 import { ApiError, requestJson } from '../../services/api-client'
 import type { AdminDashboardPayload } from '../../types/domain'
+import { applyThemeSkin, loadSavedThemeSkin, subscribeThemeSkinSync } from '../../utils/theme-skin'
 import { GameDirectorPanel } from './game-director-panel'
 import { NetworkHealthBanner } from './network-health-banner'
+import { OpsToolsPanel } from './ops-tools-panel'
 import { RaffleControlPanel } from './raffle-control-panel'
 import { RosterManagerPanel } from './roster-manager-panel'
 
-type ConsoleTab = 'raffle' | 'roster' | 'games' | 'safety'
+type ConsoleTab = 'raffle' | 'roster' | 'games' | 'safety' | 'ops'
 
 /**
  * 主屏幕三栏演播厅导播控制台（绛红丝绒视觉 + 本机回环 HttpOnly Cookie 安全鉴权）
@@ -24,6 +26,11 @@ export default function ConsolePage() {
   const [bannerError, setBannerError] = useState<string>('')
   const requestSeqRef = useRef<number>(0)
   const { launchStageScreen } = useDualScreen()
+
+  useEffect(() => {
+    applyThemeSkin(loadSavedThemeSkin())
+    return subscribeThemeSkinSync()
+  }, [])
 
   const loadDashboard = useCallback(async () => {
     const seq = ++requestSeqRef.current
@@ -270,6 +277,16 @@ export default function ConsolePage() {
                 <ShieldCheckIcon size={15} /> 核销与断电快照
               </span>
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('ops')}
+              className={`btn ${activeTab === 'ops' ? 'btn-secondary' : 'btn-ghost'}`}
+              style={{ justifyContent: 'space-between', width: '100%' }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <SparkIcon size={15} /> 主题·压测与复盘
+              </span>
+            </button>
           </nav>
 
           <div
@@ -354,6 +371,7 @@ export default function ConsolePage() {
               onRefresh={loadDashboard}
             />
           )}
+          {activeTab === 'ops' && <OpsToolsPanel />}
         </main>
 
         {/* 右栏：ON AIR 副屏状态监看 + 最新中奖动态 */}

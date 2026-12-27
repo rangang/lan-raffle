@@ -166,6 +166,18 @@ export interface CompactMobileSyncFrame {
   cf?: number
 }
 
+export interface BenchmarkReport {
+  virtual_users: number
+  total_messages: number
+  duration_ms: number
+  throughput_msg_per_sec: number
+  p95_latency_ms: number
+  rss_memory_mb: number
+  fd_soft_limit: number
+  passed: boolean
+  notes: string[]
+}
+
 export interface AdminDashboardPayload {
   session: SessionConfig
   network: NetworkHealthReport
