@@ -1,5 +1,5 @@
 use rand::{distributions::Alphanumeric, Rng};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Mutex;
 use tauri::{
@@ -89,11 +89,96 @@ fn open_stage_on_secondary_monitor(
     Ok(())
 }
 
-/// 启动本地 FastAPI 边车服务并将高强度随机密钥通过环境变量注入子进程
+/// 优先定位已通过 PyInstaller 打包好的独立单文件边车二进制（生产模式）
+fn resolve_bundled_sidecar_binary(manifest_dir: &Path) -> Option<PathBuf> {
+    let sidecar_name = if cfg!(target_os = "windows") {
+        "lan-raffle-backend.exe"
+    } else {
+        "lan-raffle-backend"
+    };
+
+    // 1. 优先检查当前桌面端可执行文件同目录（安装/分发包场景）
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            let sibling_bin = exe_dir.join(sidecar_name);
+            if sibling_bin.is_file() {
+                return Some(sibling_bin);
+            }
+        }
+    }
+
+    // 2. 其次检查仓库内 src-tauri/binaries/ 目录（本地预打包调试场景）
+    let binaries_bin = manifest_dir.join("binaries").join(sidecar_name);
+    if binaries_bin.is_file() {
+        return Some(binaries_bin);
+    }
+
+    None
+}
+
+/// 解析离线前端构建产物目录，供 FastAPI 单端口托管 H5 静态资源
+fn resolve_frontend_dist_dir(project_root: Option<&Path>) -> Option<PathBuf> {
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            let sibling_dist = exe_dir.join("frontend_dist");
+            if sibling_dist.is_dir() {
+                return Some(sibling_dist);
+            }
+            // macOS .app bundle 内通常位于 Contents/Resources/frontend_dist
+            if let Some(contents_dir) = exe_dir.parent() {
+                let resources_dist = contents_dir.join("Resources").join("frontend_dist");
+                if resources_dist.is_dir() {
+                    return Some(resources_dist);
+                }
+            }
+        }
+    }
+
+    project_root.map(|root| root.join("frontend").join("dist"))
+}
+
+/// 在 Windows 桌面端为子进程注入 CREATE_NO_WINDOW，防止弹出黑色控制台窗口
+#[cfg(target_os = "windows")]
+fn apply_no_window_flag(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    // CREATE_NO_WINDOW (0x08000000)
+    cmd.creation_flags(0x08000000);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_no_window_flag(_cmd: &mut Command) {}
+
+/// 启动本地 FastAPI 边车服务（生产打包二进制优先 + 研发源码 .venv 回退双模式）
 fn spawn_fastapi_backend(token: &str) -> Option<Child> {
-    // NOTE: Phase 3 正式打包发布时将切换至 Tauri bundled sidecar 二进制，替代当前 MVP 期的本地 Python 启动方式
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let project_root = manifest_dir.parent()?.to_path_buf();
+    let project_root = manifest_dir.parent().map(Path::to_path_buf);
+    let frontend_dist = resolve_frontend_dist_dir(project_root.as_deref());
+
+    // 模式 1（生产优先）：直接启动已打包的 PyInstaller 单文件边车二进制
+    if let Some(sidecar_bin) = resolve_bundled_sidecar_binary(&manifest_dir) {
+        let mut cmd = Command::new(&sidecar_bin);
+        cmd.env("HOST_ADMIN_TOKEN", token)
+            .env("LAN_RAFFLE_PORT", "8765");
+        if let Some(dist_dir) = &frontend_dist {
+            cmd.env("LAN_RAFFLE_FRONTEND_DIST", dist_dir);
+        }
+        apply_no_window_flag(&mut cmd);
+
+        return match cmd.spawn() {
+            Ok(child) => Some(child),
+            Err(err) => {
+                eprintln!(
+                    "[sidecar] failed to spawn bundled sidecar binary ({}): {}",
+                    sidecar_bin.display(),
+                    err
+                );
+                None
+            }
+        };
+    }
+
+    // 模式 2（研发回退）：使用项目 .venv Python 启动 uvicorn 源码服务
+    let project_root = project_root?;
     let venv_python = if cfg!(target_os = "windows") {
         project_root.join(".venv").join("Scripts").join("python.exe")
     } else {
@@ -120,13 +205,10 @@ fn spawn_fastapi_backend(token: &str) -> Option<Child> {
             "--port",
             "8765",
         ]);
-
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW (0x08000000): 防止 Windows 桌面端启动 Python 边车时弹出黑色控制台窗口
-        cmd.creation_flags(0x08000000);
+    if let Some(dist_dir) = &frontend_dist {
+        cmd.env("LAN_RAFFLE_FRONTEND_DIST", dist_dir);
     }
+    apply_no_window_flag(&mut cmd);
 
     match cmd.spawn() {
         Ok(child) => Some(child),
