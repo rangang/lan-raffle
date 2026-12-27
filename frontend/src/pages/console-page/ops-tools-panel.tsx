@@ -113,12 +113,16 @@ export function OpsToolsPanel() {
       const blob = await response.blob()
       const downloadUrl = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
-      anchor.href = downloadUrl
-      anchor.download = 'lan_raffle_report.xlsx'
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-      URL.revokeObjectURL(downloadUrl)
+      try {
+        anchor.href = downloadUrl
+        anchor.download = 'lan_raffle_report.xlsx'
+        document.body.appendChild(anchor)
+        anchor.click()
+      } finally {
+        anchor.remove()
+        // NOTE: 延迟 1 秒回收 Blob URL，兼容 macOS Safari 异步接管文件下载流
+        window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000)
+      }
       setExportMessage('已生成并开始下载 lan_raffle_report.xlsx')
     } catch (err) {
       setExportMessage(err instanceof Error ? err.message : '导出复盘报表失败')
