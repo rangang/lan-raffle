@@ -21,6 +21,7 @@ export function useRaffleController(onStateChanged: () => Promise<void>) {
       allow_repeat_win: boolean
       target_group?: string
       visual_theme: VisualTheme
+      image_url?: string | null
     }) => {
       await requestJson<PrizeTierItem>('/api/v1/admin/prizes', {
         method: 'POST',

@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { requestJson } from '../../services/api-client'
+import { type ChangeEvent, useRef, useState } from 'react'
+import { requestJson, uploadMediaAsset } from '../../services/api-client'
 import type { StageGameState } from '../../types/domain'
 
 interface GameDirectorPanelProps {
@@ -67,6 +67,9 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
   const [mosaicPrompt, setMosaicPrompt] = useState<string>(MOSAIC_PRESETS.coffee.prompt)
   const [mosaicOptionsText, setMosaicOptionsText] = useState<string>(MOSAIC_PRESETS.coffee.optionsText)
   const [mosaicCorrectIndex, setMosaicCorrectIndex] = useState<number>(MOSAIC_PRESETS.coffee.correctIndex)
+  const [mosaicImageUrl, setMosaicImageUrl] = useState<string>('')
+  const [uploadingMosaic, setUploadingMosaic] = useState<boolean>(false)
+  const mosaicFileInputRef = useRef<HTMLInputElement | null>(null)
 
   const [commandMsg, setCommandMsg] = useState<string>('')
   const [busy, setBusy] = useState<boolean>(false)
@@ -176,6 +179,23 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
     setMosaicCorrectIndex(preset.correctIndex)
   }
 
+  const handleUploadMosaicImage = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setUploadingMosaic(true)
+    setCommandMsg('')
+    try {
+      const uploaded = await uploadMediaAsset(file, 'image')
+      setMosaicImageUrl(uploaded.url)
+      setCommandMsg(`已上传马赛克猜图照片：${uploaded.filename}`)
+    } catch (err) {
+      setCommandMsg(err instanceof Error ? err.message : '上传自定义猜图照片失败')
+    } finally {
+      setUploadingMosaic(false)
+    }
+  }
+
   const handleStartMosaic = async () => {
     const opts = mosaicOptionsText
       .split(/[,，]/)
@@ -192,6 +212,7 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
         mosaic_puzzle: {
           prompt: mosaicPrompt.trim() || '猜猜大屏上是什么？',
           puzzle_key: mosaicPuzzleKey,
+          image_url: mosaicImageUrl || null,
           options: opts,
           correct_index: Math.min(mosaicCorrectIndex, opts.length - 1),
           duration_sec: 15,
@@ -484,6 +505,72 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
             <option value={3}>正确答案 D</option>
           </select>
         </div>
+
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 10,
+            marginBottom: 10,
+            padding: '8px 10px',
+            borderRadius: 10,
+            background: 'rgba(20, 7, 11, 0.45)',
+            border: '1px solid rgba(74, 35, 45, 0.5)',
+            fontSize: 12,
+          }}
+        >
+          <input
+            ref={mosaicFileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => void handleUploadMosaicImage(e)}
+            style={{ display: 'none' }}
+          />
+          <button
+            type="button"
+            disabled={busy || uploadingMosaic}
+            onClick={() => mosaicFileInputRef.current?.click()}
+            className="btn btn-secondary"
+            style={{ padding: '6px 12px', fontSize: 12 }}
+          >
+            {uploadingMosaic
+              ? '照片上传中...'
+              : mosaicImageUrl
+                ? '更换自定义猜图照片'
+                : '上传自定义猜图照片'}
+          </button>
+          {mosaicImageUrl ? (
+            <>
+              <img
+                src={mosaicImageUrl}
+                alt="马赛克自定义猜图预览"
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 6,
+                  objectFit: 'cover',
+                  border: '1px solid rgba(243, 198, 182, 0.45)',
+                }}
+              />
+              <span style={{ color: 'var(--secondary)' }}>已启用自定义照片（将覆盖内置谜题）</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setMosaicImageUrl('')}
+                className="btn btn-ghost"
+                style={{ padding: '4px 10px', fontSize: 12, marginLeft: 'auto' }}
+              >
+                改用内置谜题
+              </button>
+            </>
+          ) : (
+            <span style={{ color: 'var(--on-surface-variant)' }}>
+              未上传照片时自动使用上方选中的内置矢量谜题（支持上传团队合影或趣味照片）
+            </span>
+          )}
+        </div>
+
         <div style={{ display: 'flex', gap: 8 }}>
           <button
             type="button"

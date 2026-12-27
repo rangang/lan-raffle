@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useRaffleController } from '../../hooks/use-raffle-controller'
-import { requestJson } from '../../services/api-client'
+import { requestJson, uploadMediaAsset } from '../../services/api-client'
 import type { PrizeTierItem, VisualTheme, WinnerAdmin } from '../../types/domain'
 
 interface RaffleControlPanelProps {
@@ -30,6 +30,11 @@ export function RaffleControlPanel({
   const [prizeName, setPrizeName] = useState<string>('特等奖')
   const [rewardDesc, setRewardDesc] = useState<string>('旗舰笔记本电脑')
   const [quota, setQuota] = useState<number>(3)
+  const [batchSize, setBatchSize] = useState<number>(1)
+  const [targetGroup, setTargetGroup] = useState<string>('')
+  const [allowRepeatWin, setAllowRepeatWin] = useState<boolean>(false)
+  const [prizeImageUrl, setPrizeImageUrl] = useState<string>('')
+  const [uploadingPrizeImage, setUploadingPrizeImage] = useState<boolean>(false)
   const [theme, setTheme] = useState<VisualTheme>('sphere_3d')
   const [requireOnline, setRequireOnline] = useState<boolean>(false)
   const [onlySurvivors, setOnlySurvivors] = useState<boolean>(false)
@@ -40,6 +45,7 @@ export function RaffleControlPanel({
   const [statusNotice, setStatusNotice] = useState<string>('')
   const [restoring, setRestoring] = useState<boolean>(false)
   const [forfeitingId, setForfeitingId] = useState<number | null>(null)
+  const prizeImageInputRef = useRef<HTMLInputElement | null>(null)
   const restoringLockRef = useRef<boolean>(false)
   const forfeitingLockRef = useRef<boolean>(false)
   const redeemingLockRef = useRef<boolean>(false)
@@ -88,18 +94,40 @@ export function RaffleControlPanel({
     }
   }, [snapshots, selectedSnapshot])
 
+  const handleUploadPrizeImage = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setUploadingPrizeImage(true)
+    setStatusNotice('')
+    try {
+      const uploaded = await uploadMediaAsset(file, 'image')
+      setPrizeImageUrl(uploaded.url)
+      setStatusNotice(`已上传奖品实物图：${uploaded.filename}`)
+    } catch (err) {
+      setStatusNotice(err instanceof Error ? err.message : '上传奖品实物图失败')
+    } finally {
+      setUploadingPrizeImage(false)
+    }
+  }
+
   const handleAddPrize = async () => {
     if (!prizeName.trim()) return
     setStatusNotice('')
     try {
+      const safeQuota = Math.max(1, Math.floor(quota) || 1)
+      const safeBatchSize = Math.max(1, Math.floor(batchSize) || 1)
       await createPrize({
         name: prizeName.trim(),
         reward_desc: rewardDesc.trim(),
-        total_quota: quota,
-        batch_size: 1,
-        allow_repeat_win: false,
+        total_quota: safeQuota,
+        batch_size: safeBatchSize,
+        allow_repeat_win: allowRepeatWin,
+        target_group: targetGroup.trim() || undefined,
         visual_theme: theme,
+        image_url: prizeImageUrl || null,
       })
+      setPrizeImageUrl('')
       setStatusNotice(`已新增奖项：${prizeName.trim()}`)
     } catch (err) {
       setStatusNotice(err instanceof Error ? err.message : '新增奖项失败')
@@ -399,9 +427,9 @@ export function RaffleControlPanel({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr 84px 114px auto',
+            gridTemplateColumns: '1fr 1fr 84px 84px 114px auto',
             gap: 8,
-            marginBottom: 12,
+            marginBottom: 10,
           }}
         >
           <input value={prizeName} onChange={(e) => setPrizeName(e.target.value)} placeholder="奖项名" />
@@ -411,6 +439,16 @@ export function RaffleControlPanel({
             min={1}
             value={quota}
             onChange={(e) => setQuota(Number(e.target.value) || 1)}
+            title="总名额"
+            placeholder="总名额"
+          />
+          <input
+            type="number"
+            min={1}
+            value={batchSize}
+            onChange={(e) => setBatchSize(Number(e.target.value) || 1)}
+            title="单次抽取人数"
+            placeholder="单次抽"
           />
           <select value={theme} onChange={(e) => setTheme(e.target.value as VisualTheme)}>
             <option value="sphere_3d">3D 星球</option>
@@ -419,6 +457,79 @@ export function RaffleControlPanel({
           <button type="button" onClick={() => void handleAddPrize()} className="btn btn-secondary">
             + 新增
           </button>
+        </div>
+
+        {/* 进阶参数行：定向分组、允许跨奖叠加、奖品实物图上传 */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 12,
+            marginBottom: 12,
+            padding: '10px 12px',
+            borderRadius: 10,
+            background: 'rgba(20, 7, 11, 0.45)',
+            border: '1px solid rgba(74, 35, 45, 0.5)',
+            fontSize: 12,
+          }}
+        >
+          <input
+            value={targetGroup}
+            onChange={(e) => setTargetGroup(e.target.value)}
+            placeholder="定向抽取分组（选填，留空全员池）"
+            style={{ width: 220, height: 34 }}
+          />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--on-surface-variant)' }}>
+            <input
+              type="checkbox"
+              checked={allowRepeatWin}
+              onChange={(e) => setAllowRepeatWin(e.target.checked)}
+            />
+            允许跨奖叠加中奖（适合阳光普照奖）
+          </label>
+
+          <input
+            ref={prizeImageInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => void handleUploadPrizeImage(e)}
+            style={{ display: 'none' }}
+          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+            {prizeImageUrl && (
+              <>
+                <img
+                  src={prizeImageUrl}
+                  alt="奖品实物图预览"
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 6,
+                    objectFit: 'cover',
+                    border: '1px solid rgba(243, 198, 182, 0.4)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setPrizeImageUrl('')}
+                  className="btn btn-ghost"
+                  style={{ padding: '4px 8px', fontSize: 12 }}
+                >
+                  清除配图
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              disabled={uploadingPrizeImage}
+              onClick={() => prizeImageInputRef.current?.click()}
+              className="btn btn-secondary"
+              style={{ padding: '6px 12px', fontSize: 12 }}
+            >
+              {uploadingPrizeImage ? '上传中...' : prizeImageUrl ? '更换实物图' : '上传奖品实物图'}
+            </button>
+          </div>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, fontSize: 12, color: 'var(--on-surface-variant)' }}>
@@ -463,16 +574,34 @@ export function RaffleControlPanel({
                 borderBottom: '1px solid rgba(74, 35, 45, 0.55)',
               }}
             >
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 15 }}>
-                  {tier.name}{' '}
-                  <span style={{ color: 'var(--on-surface-variant)', fontWeight: 400, fontSize: 13 }}>
-                    {tier.reward_desc}
-                  </span>
-                </div>
-                <div className="mono" style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 2 }}>
-                  进度 {tier.drawn_count} / {tier.total_quota} ·{' '}
-                  {tier.visual_theme === 'lucky_wheel' ? '大转盘' : '3D 星球'}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                {tier.image_url && (
+                  <img
+                    src={tier.image_url}
+                    alt={`${tier.name}奖品图`}
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 8,
+                      objectFit: 'cover',
+                      border: '1px solid rgba(243, 198, 182, 0.35)',
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>
+                    {tier.name}{' '}
+                    <span style={{ color: 'var(--on-surface-variant)', fontWeight: 400, fontSize: 13 }}>
+                      {tier.reward_desc}
+                    </span>
+                  </div>
+                  <div className="mono" style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 2 }}>
+                    进度 {tier.drawn_count} / {tier.total_quota} · 单次抽 {tier.batch_size} 人 ·{' '}
+                    {tier.visual_theme === 'lucky_wheel' ? '大转盘' : '3D 星球'}
+                    {tier.target_group ? ` · 限分组[${tier.target_group}]` : ''}
+                    {tier.allow_repeat_win ? ' · 可叠加中奖' : ''}
+                  </div>
                 </div>
               </div>
               <button

@@ -38,3 +38,28 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
   }
   return (await response.json()) as T
 }
+
+export interface UploadedMediaAsset {
+  url: string
+  filename: string
+  category: string
+}
+
+/**
+ * 上传本地自定义图片或音频媒体资产至局域网离线存储目录
+ * @param file 待上传的浏览器 File 对象
+ * @param category 媒体分类（image 或 audio）
+ * @returns 上传后的可访问相对路径与文件名信息
+ */
+export async function uploadMediaAsset(
+  file: File,
+  category: 'image' | 'audio',
+): Promise<UploadedMediaAsset> {
+  const formData = new FormData()
+  formData.append('category', category)
+  formData.append('file', file)
+  return requestJson<UploadedMediaAsset>('/api/v1/admin/media/upload', {
+    method: 'POST',
+    body: formData,
+  })
+}

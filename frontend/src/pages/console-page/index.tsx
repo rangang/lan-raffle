@@ -371,7 +371,12 @@ export default function ConsolePage() {
               onRefresh={loadDashboard}
             />
           )}
-          {activeTab === 'ops' && <OpsToolsPanel />}
+          {activeTab === 'ops' && (
+            <OpsToolsPanel
+              customConfig={dashboard.session.custom_config}
+              onRefresh={loadDashboard}
+            />
+          )}
         </main>
 
         {/* 右栏：ON AIR 副屏状态监看 + 最新中奖动态 */}
