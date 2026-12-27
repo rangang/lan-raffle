@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useMemo, useState } from 'react'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
 import { useParticipantSession } from '../../hooks/use-participant-session'
 import type { CompactMobileSyncFrame, ParticipantSelfTicket } from '../../types/domain'
@@ -81,9 +81,18 @@ export default function MobilePage() {
     onMessage: handleWsMessage,
   })
 
+  const customPrimaryStyle = useMemo<CSSProperties>(() => {
+    const color = sessionState?.custom_config?.custom_primary_color?.trim()
+    if (!color) return {}
+    return { '--primary': color } as CSSProperties & Record<string, string>
+  }, [sessionState?.custom_config?.custom_primary_color])
+
   if (loading) {
     return (
-      <div className="stage-spotlight" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+      <div
+        className="stage-spotlight"
+        style={{ ...customPrimaryStyle, minHeight: '100vh', display: 'grid', placeItems: 'center' }}
+      >
         <span style={{ color: 'var(--on-surface-variant)' }}>正在连接现场主机...</span>
       </div>
     )
@@ -91,7 +100,7 @@ export default function MobilePage() {
 
   if (!sessionState || !sessionState.joined || !sessionState.participant) {
     return (
-      <div>
+      <div style={customPrimaryStyle}>
         {errorMsg && (
           <div
             style={{
@@ -113,6 +122,8 @@ export default function MobilePage() {
           sessionTitle={sessionState?.session_title || '2026 星河盛典'}
           allowJoin={sessionState?.allow_join ?? true}
           requirePin={sessionState?.require_pin ?? false}
+          logoUrl={sessionState?.custom_config?.logo_url}
+          welcomeText={sessionState?.custom_config?.mobile_welcome_text}
           onSubmit={submitJoinApplication}
         />
       </div>
@@ -122,7 +133,7 @@ export default function MobilePage() {
   const person = sessionState.participant
 
   return (
-    <div className="stage-spotlight" style={{ minHeight: '100vh' }}>
+    <div className="stage-spotlight" style={{ ...customPrimaryStyle, minHeight: '100vh' }}>
       <div style={{ maxWidth: 430, margin: '0 auto', padding: '14px 16px 28px' }}>
         {/* 顶部紧凑身份状态栏 */}
         <header

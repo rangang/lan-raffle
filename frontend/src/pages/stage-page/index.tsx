@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LanIcon, SparkIcon, TrophyIcon, UsersIcon } from '../../components/icons'
 import { useGameThrottleRender } from '../../hooks/use-game-throttle-render'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
@@ -7,6 +7,7 @@ import { requestJson } from '../../services/api-client'
 import type {
   ActiveGameType,
   BarrageItem,
+  CustomBrandingConfig,
   ParticipantPublic,
   PrizeTierItem,
   StageGameState,
@@ -43,6 +44,7 @@ const EMPTY_GAME: StageGameState = {
   majority_top5: [],
   mosaic_prompt: '',
   mosaic_puzzle_key: 'coffee',
+  mosaic_image_url: null,
   mosaic_options: [],
   mosaic_progress: 0,
   mosaic_top5: [],
@@ -56,6 +58,7 @@ interface StageInitResponse {
   prizes: PrizeTierItem[]
   recent_winners: WinnerPublic[]
   game: StageGameState
+  custom_config?: CustomBrandingConfig
 }
 
 /**
@@ -70,6 +73,7 @@ export default function StagePage() {
   const [prizes, setPrizes] = useState<PrizeTierItem[]>([])
   const [visualTheme, setVisualTheme] = useState<VisualTheme>('sphere_3d')
   const [spotlightWinners, setSpotlightWinners] = useState<WinnerPublic[]>([])
+  const [customConfig, setCustomConfig] = useState<CustomBrandingConfig | null>(null)
   const { renderedState: gameState, scheduleUpdate: scheduleGameUpdate } =
     useGameThrottleRender<StageGameState>(EMPTY_GAME)
 
@@ -78,7 +82,32 @@ export default function StagePage() {
   const prevWinnerSigRef = useRef<string>('')
   const prevActiveGameRef = useRef<ActiveGameType | null>(null)
 
-  const { masterMuted, toggleMasterMuted, playFanfare, playCueSfx } = useStageAudio(true)
+  const audioSources = useMemo(
+    () => ({
+      bgmUrl: customConfig?.bgm_audio_url ?? null,
+      fanfareUrl: customConfig?.fanfare_audio_url ?? null,
+      sfxUrl: customConfig?.sfx_audio_url ?? null,
+    }),
+    [customConfig?.bgm_audio_url, customConfig?.fanfare_audio_url, customConfig?.sfx_audio_url],
+  )
+
+  const {
+    masterMuted,
+    ambientRunning,
+    setMasterMuted,
+    toggleMasterMuted,
+    toggleAmbientPulse,
+    playFanfare,
+    playCueSfx,
+  } = useStageAudio(true, audioSources)
+
+  const handleToggleBgm = useCallback(() => {
+    // NOTE: 主持人主动开启背景音乐时同步解除静音，避免首开无声的现场困惑
+    if (!ambientRunning && masterMuted) {
+      setMasterMuted(false)
+    }
+    toggleAmbientPulse()
+  }, [ambientRunning, masterMuted, setMasterMuted, toggleAmbientPulse])
 
   useEffect(() => {
     applyThemeSkin(loadSavedThemeSkin())
@@ -120,6 +149,7 @@ export default function StagePage() {
       setAllowJoin(data.allow_join)
       setParticipants(data.participants)
       setPrizes(data.prizes)
+      setCustomConfig(data.custom_config ?? null)
       if (data.prizes[0]) {
         setVisualTheme(data.prizes[0].visual_theme)
       }
@@ -179,8 +209,53 @@ export default function StagePage() {
     [participants],
   )
 
+  const stageRootStyle = useMemo<CSSProperties>(() => {
+    const baseStyle: CSSProperties & Record<string, string | number | undefined> = {
+      minHeight: '100vh',
+      overflow: 'hidden',
+      position: 'relative',
+    }
+    if (customConfig?.custom_primary_color?.trim()) {
+      baseStyle['--primary'] = customConfig.custom_primary_color.trim()
+    }
+    return baseStyle
+  }, [customConfig?.custom_primary_color])
+
+  const stageBgOpacity = Math.max(0, Math.min(0.95, customConfig?.stage_bg_opacity ?? 0.55))
+
   return (
-    <div className="stage-spotlight" style={{ minHeight: '100vh', overflow: 'hidden', position: 'relative' }}>
+    <div className="stage-spotlight" style={stageRootStyle}>
+      {/* 全屏自定义大屏背景图与可调暗幕遮罩层 */}
+      {customConfig?.stage_bg_url && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 0,
+            pointerEvents: 'none',
+          }}
+        >
+          <img
+            src={customConfig.stage_bg_url}
+            alt=""
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              display: 'block',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: `rgba(16, 6, 9, ${stageBgOpacity})`,
+            }}
+          />
+        </div>
+      )}
+
       {/* 顶栏 HUD（还原 Stitch Variant B 结构） */}
       <header
         style={{
@@ -196,29 +271,43 @@ export default function StagePage() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: '50%',
-              background: 'var(--secondary-container)',
-              border: '1px solid rgba(243, 198, 182, 0.45)',
-              display: 'grid',
-              placeItems: 'center',
-              color: 'var(--primary)',
-            }}
-          >
-            <SparkIcon size={20} />
-          </div>
+          {customConfig?.logo_url ? (
+            <img
+              src={customConfig.logo_url}
+              alt="品牌徽标"
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 10,
+                objectFit: 'cover',
+                border: '1px solid rgba(243, 198, 182, 0.45)',
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: '50%',
+                background: 'var(--secondary-container)',
+                border: '1px solid rgba(243, 198, 182, 0.45)',
+                display: 'grid',
+                placeItems: 'center',
+                color: 'var(--primary)',
+              }}
+            >
+              <SparkIcon size={20} />
+            </div>
+          )}
           <div>
             <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: 1 }}>{title}</h1>
             <div className="mono" style={{ fontSize: 11, color: 'var(--on-surface-variant)', letterSpacing: 1.5 }}>
-              GALA LAN INTERACTIVE RAFFLE SYSTEM · STAGE LED
+              {customConfig?.subtitle?.trim() || 'GALA LAN INTERACTIVE RAFFLE SYSTEM · STAGE LED'}
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div className="pill-badge tnum" style={{ padding: '7px 16px' }}>
             <UsersIcon size={15} />
             <span>已入池</span>
@@ -238,12 +327,21 @@ export default function StagePage() {
           </div>
           <button
             type="button"
+            onClick={handleToggleBgm}
+            className={`btn ${ambientRunning ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ borderRadius: 999, padding: '7px 14px', fontSize: 12 }}
+            aria-pressed={ambientRunning}
+          >
+            {ambientRunning ? '背景音乐：播放中' : '背景音乐：开启'}
+          </button>
+          <button
+            type="button"
             onClick={toggleMasterMuted}
             className={`btn ${masterMuted ? 'btn-secondary' : 'btn-primary'}`}
             style={{ borderRadius: 999, padding: '7px 14px', fontSize: 12 }}
             aria-pressed={!masterMuted}
           >
-            {masterMuted ? '音效：已静音（点此解锁）' : '音效：已开启'}
+            {masterMuted ? '音效：已静音' : '音效：已开启'}
           </button>
         </div>
       </header>
@@ -274,6 +372,19 @@ export default function StagePage() {
             </span>
             <span style={{ fontSize: 13, color: 'var(--primary)', fontWeight: 600 }}>当前抽取</span>
             <span style={{ width: 1, height: 14, background: 'var(--outline-variant)' }} />
+            {activePrize.image_url && (
+              <img
+                src={activePrize.image_url}
+                alt={activePrize.name}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  objectFit: 'cover',
+                  border: '1px solid rgba(243, 198, 182, 0.48)',
+                }}
+              />
+            )}
             <span style={{ fontSize: 16, fontWeight: 700 }}>
               {activePrize.name}
               {activePrize.reward_desc ? ` · ${activePrize.reward_desc}` : ''} ({activePrize.drawn_count}/
@@ -284,17 +395,19 @@ export default function StagePage() {
       )}
 
       {/* 中央主舞台 */}
-      {gameState.active_game !== 'idle' ? (
-        <StageGameArena game={gameState} />
-      ) : visualTheme === 'lucky_wheel' ? (
-        <LuckyWheelCanvas participants={participants} spotlightWinners={spotlightWinners} />
-      ) : (
-        <Sphere3dCanvas
-          participants={participants}
-          spotlightWinners={spotlightWinners}
-          onDismissSpotlight={() => setSpotlightWinners([])}
-        />
-      )}
+      <div style={{ position: 'relative', zIndex: 2 }}>
+        {gameState.active_game !== 'idle' ? (
+          <StageGameArena game={gameState} />
+        ) : visualTheme === 'lucky_wheel' ? (
+          <LuckyWheelCanvas participants={participants} spotlightWinners={spotlightWinners} />
+        ) : (
+          <Sphere3dCanvas
+            participants={participants}
+            spotlightWinners={spotlightWinners}
+            onDismissSpotlight={() => setSpotlightWinners([])}
+          />
+        )}
+      </div>
 
       {/* 左下角局域网同步遥测 + 中央底部悬浮控制条 */}
       <div
@@ -354,6 +467,7 @@ export default function StagePage() {
         joinUrl={joinUrl}
         participantCount={participants.length}
         visible={allowJoin}
+        guideText={customConfig?.qr_guide_text}
       />
     </div>
   )

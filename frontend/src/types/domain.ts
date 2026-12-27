@@ -28,6 +28,20 @@ export interface NetworkHealthReport {
   warnings: string[]
 }
 
+export interface CustomBrandingConfig {
+  subtitle: string
+  logo_url?: string | null
+  stage_bg_url?: string | null
+  stage_bg_opacity: number
+  custom_primary_color?: string | null
+  mobile_welcome_text: string
+  qr_guide_text: string
+  bgm_audio_url?: string | null
+  fanfare_audio_url?: string | null
+  sfx_audio_url?: string | null
+  custom_blocked_words: string[]
+}
+
 export interface SessionConfig {
   id: number
   title: string
@@ -38,6 +52,7 @@ export interface SessionConfig {
   expected_capacity: number
   allow_join: boolean
   preferred_ip?: string | null
+  custom_config?: CustomBrandingConfig
 }
 
 export interface ParticipantPublic {
@@ -72,6 +87,7 @@ export interface ParticipantMePayload {
   session_title: string
   allow_join: boolean
   require_pin: boolean
+  custom_config?: CustomBrandingConfig
 }
 
 export interface PrizeTierItem {
@@ -85,6 +101,7 @@ export interface PrizeTierItem {
   target_group?: string | null
   visual_theme: VisualTheme
   sort_order: number
+  image_url?: string | null
 }
 
 export interface WinnerPublic {
@@ -92,6 +109,7 @@ export interface WinnerPublic {
   prize_tier_id: number
   prize_name: string
   reward_desc: string
+  prize_image_url?: string | null
   participant_id: number
   lucky_number: string
   display_name: string
@@ -147,6 +165,7 @@ export interface StageGameState {
   majority_top5: LeaderboardEntry[]
   mosaic_prompt: string
   mosaic_puzzle_key: string
+  mosaic_image_url?: string | null
   mosaic_options: string[]
   mosaic_progress: number
   mosaic_revealed_answer?: number | null

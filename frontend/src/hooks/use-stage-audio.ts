@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type MutableRefObject, useCallback, useEffect, useRef, useState } from 'react'
 
 export type CueSfxKind = 'switch' | 'reveal' | 'go'
+
+export interface CustomAudioSources {
+  bgmUrl?: string | null
+  fanfareUrl?: string | null
+  sfxUrl?: string | null
+}
 
 interface WebkitAudioWindow extends Window {
   webkitAudioContext?: typeof AudioContext
@@ -28,11 +34,31 @@ function clampVolume(value: number): number {
 }
 
 /**
- * 纯离线 Web Audio API 分轨舞台音效控台（零 MP3 依赖，仅限大屏与控制台引入）
+ * 清理单个 HTMLAudioElement 实例，释放媒体解码句柄
+ * @param audio 音频元素实例
+ */
+function disposeHtmlAudio(audio: HTMLAudioElement | null): void {
+  if (!audio) return
+  try {
+    audio.pause()
+    audio.currentTime = 0
+    audio.removeAttribute('src')
+    audio.load()
+  } catch {
+    // NOTE: 卸载或切轨时忽略浏览器媒体重置异常
+  }
+}
+
+/**
+ * 分轨舞台音效控台（优先播放自定义 MP3/WAV/OGG 音频，未配置或播放异常时无缝回退纯离线 Web Audio API 合成，仅限大屏与控制台引入）
  * @param initialMuted 初始是否静音（大屏默认静音以避免浏览器自动播放策略拦截）
+ * @param customSources 可选自定义背景音乐、中奖音效与切场提示音地址
  * @returns 分轨音量状态与播放控制方法
  */
-export function useStageAudio(initialMuted = true): StageAudioControls {
+export function useStageAudio(
+  initialMuted = true,
+  customSources?: CustomAudioSources,
+): StageAudioControls {
   const [masterMuted, setMasterMutedState] = useState<boolean>(initialMuted)
   const [bgmVolume, setBgmVolumeState] = useState<number>(0.35)
   const [fanfareVolume, setFanfareVolumeState] = useState<number>(0.85)
@@ -41,10 +67,29 @@ export function useStageAudio(initialMuted = true): StageAudioControls {
 
   const ctxRef = useRef<AudioContext | null>(null)
   const ambientTimerRef = useRef<number | null>(null)
+  const ambientRunningRef = useRef<boolean>(false)
   const masterMutedRef = useRef<boolean>(initialMuted)
   const bgmVolumeRef = useRef<number>(0.35)
   const fanfareVolumeRef = useRef<number>(0.85)
   const sfxVolumeRef = useRef<number>(0.75)
+
+  const bgmAudioRef = useRef<HTMLAudioElement | null>(null)
+  const bgmSrcRef = useRef<string>('')
+  const fanfareAudioRef = useRef<HTMLAudioElement | null>(null)
+  const fanfareSrcRef = useRef<string>('')
+  const sfxAudioRef = useRef<HTMLAudioElement | null>(null)
+  const sfxSrcRef = useRef<string>('')
+
+  const bgmUrl = customSources?.bgmUrl?.trim() || ''
+  const fanfareUrl = customSources?.fanfareUrl?.trim() || ''
+  const sfxUrl = customSources?.sfxUrl?.trim() || ''
+
+  const customSourcesRef = useRef<{ bgmUrl: string; fanfareUrl: string; sfxUrl: string }>({
+    bgmUrl,
+    fanfareUrl,
+    sfxUrl,
+  })
+  customSourcesRef.current = { bgmUrl, fanfareUrl, sfxUrl }
 
   /**
    * 懒创建并唤醒浏览器原生 AudioContext
@@ -64,43 +109,104 @@ export function useStageAudio(initialMuted = true): StageAudioControls {
     return ctxRef.current
   }, [])
 
+  /**
+   * 获取或复用 HTMLAudioElement，避免重复创建音频节点造成内存抖动
+   */
+  const acquireHtmlAudio = useCallback(
+    (
+      audioRef: MutableRefObject<HTMLAudioElement | null>,
+      srcRef: MutableRefObject<string>,
+      url: string,
+      loop: boolean,
+    ): HTMLAudioElement | null => {
+      if (typeof Audio === 'undefined' || !url) return null
+      if (!audioRef.current) {
+        audioRef.current = new Audio(url)
+        srcRef.current = url
+      } else if (srcRef.current !== url) {
+        audioRef.current.pause()
+        audioRef.current.src = url
+        audioRef.current.load()
+        srcRef.current = url
+      }
+      audioRef.current.loop = loop
+      return audioRef.current
+    },
+    [],
+  )
+
+  const syncHtmlAudioMix = useCallback(() => {
+    if (bgmAudioRef.current) {
+      bgmAudioRef.current.muted = masterMutedRef.current
+      bgmAudioRef.current.volume = clampVolume(bgmVolumeRef.current)
+    }
+    if (fanfareAudioRef.current) {
+      fanfareAudioRef.current.muted = masterMutedRef.current
+      fanfareAudioRef.current.volume = clampVolume(fanfareVolumeRef.current)
+    }
+    if (sfxAudioRef.current) {
+      sfxAudioRef.current.muted = masterMutedRef.current
+      sfxAudioRef.current.volume = clampVolume(sfxVolumeRef.current)
+    }
+  }, [])
+
   const setMasterMuted = useCallback(
     (muted: boolean) => {
       masterMutedRef.current = muted
       setMasterMutedState(muted)
+      syncHtmlAudioMix()
       if (!muted) {
         ensureContext()
+        if (ambientRunningRef.current && bgmAudioRef.current && customSourcesRef.current.bgmUrl) {
+          if (bgmAudioRef.current.paused) {
+            void bgmAudioRef.current.play().catch(() => {
+              // NOTE: 若自定义 BGM 无法恢复，等待用户再次点击触发
+            })
+          }
+        }
       }
     },
-    [ensureContext],
+    [ensureContext, syncHtmlAudioMix],
   )
 
   const toggleMasterMuted = useCallback(() => {
     setMasterMuted(!masterMutedRef.current)
   }, [setMasterMuted])
 
-  const setBgmVolume = useCallback((volume: number) => {
-    const next = clampVolume(volume)
-    bgmVolumeRef.current = next
-    setBgmVolumeState(next)
-  }, [])
+  const setBgmVolume = useCallback(
+    (volume: number) => {
+      const next = clampVolume(volume)
+      bgmVolumeRef.current = next
+      setBgmVolumeState(next)
+      syncHtmlAudioMix()
+    },
+    [syncHtmlAudioMix],
+  )
 
-  const setFanfareVolume = useCallback((volume: number) => {
-    const next = clampVolume(volume)
-    fanfareVolumeRef.current = next
-    setFanfareVolumeState(next)
-  }, [])
+  const setFanfareVolume = useCallback(
+    (volume: number) => {
+      const next = clampVolume(volume)
+      fanfareVolumeRef.current = next
+      setFanfareVolumeState(next)
+      syncHtmlAudioMix()
+    },
+    [syncHtmlAudioMix],
+  )
 
-  const setSfxVolume = useCallback((volume: number) => {
-    const next = clampVolume(volume)
-    sfxVolumeRef.current = next
-    setSfxVolumeState(next)
-  }, [])
+  const setSfxVolume = useCallback(
+    (volume: number) => {
+      const next = clampVolume(volume)
+      sfxVolumeRef.current = next
+      setSfxVolumeState(next)
+      syncHtmlAudioMix()
+    },
+    [syncHtmlAudioMix],
+  )
 
   /**
-   * 开奖定格瞬间奏响明亮的玫瑰香槟大三和弦琶音（C5-E5-G5-C6 + 温暖泛音尾韵）
+   * 内置 Web Audio 玫瑰香槟大三和弦琶音（C5-E5-G5-C6 + 温暖泛音尾韵）
    */
-  const playFanfare = useCallback(() => {
+  const playSynthFanfare = useCallback(() => {
     if (masterMutedRef.current || fanfareVolumeRef.current <= 0.001) return
     const ctx = ensureContext()
     if (!ctx) return
@@ -145,10 +251,38 @@ export function useStageAudio(initialMuted = true): StageAudioControls {
   }, [ensureContext])
 
   /**
-   * 播放游戏切场、揭晓答案或开赛吹哨提示音
-   * @param kind 提示音类型
+   * 开奖定格瞬间奏响中奖音效：优先播放自定义音频，失败或未配置时无缝回退内置和弦合成
    */
-  const playCueSfx = useCallback(
+  const playFanfare = useCallback(() => {
+    if (masterMutedRef.current || fanfareVolumeRef.current <= 0.001) return
+    const customUrl = customSourcesRef.current.fanfareUrl
+    if (customUrl) {
+      const audio = acquireHtmlAudio(fanfareAudioRef, fanfareSrcRef, customUrl, false)
+      if (audio) {
+        audio.muted = masterMutedRef.current
+        audio.volume = clampVolume(fanfareVolumeRef.current)
+        try {
+          audio.currentTime = 0
+          const playPromise = audio.play()
+          if (playPromise && typeof playPromise.catch === 'function') {
+            void playPromise.catch(() => {
+              playSynthFanfare()
+            })
+          }
+          return
+        } catch {
+          playSynthFanfare()
+          return
+        }
+      }
+    }
+    playSynthFanfare()
+  }, [acquireHtmlAudio, playSynthFanfare])
+
+  /**
+   * 内置 Web Audio 切场、揭晓或开赛吹哨提示音
+   */
+  const playSynthCueSfx = useCallback(
     (kind: CueSfxKind) => {
       if (masterMutedRef.current || sfxVolumeRef.current <= 0.001) return
       const ctx = ensureContext()
@@ -197,6 +331,39 @@ export function useStageAudio(initialMuted = true): StageAudioControls {
     [ensureContext],
   )
 
+  /**
+   * 播放游戏切场、揭晓答案或开赛吹哨提示音：优先播放自定义音频，失败时回退内置提示音
+   * @param kind 提示音类型
+   */
+  const playCueSfx = useCallback(
+    (kind: CueSfxKind) => {
+      if (masterMutedRef.current || sfxVolumeRef.current <= 0.001) return
+      const customUrl = customSourcesRef.current.sfxUrl
+      if (customUrl) {
+        const audio = acquireHtmlAudio(sfxAudioRef, sfxSrcRef, customUrl, false)
+        if (audio) {
+          audio.muted = masterMutedRef.current
+          audio.volume = clampVolume(sfxVolumeRef.current)
+          try {
+            audio.currentTime = 0
+            const playPromise = audio.play()
+            if (playPromise && typeof playPromise.catch === 'function') {
+              void playPromise.catch(() => {
+                playSynthCueSfx(kind)
+              })
+            }
+            return
+          } catch {
+            playSynthCueSfx(kind)
+            return
+          }
+        }
+      }
+      playSynthCueSfx(kind)
+    },
+    [acquireHtmlAudio, playSynthCueSfx],
+  )
+
   const triggerAmbientBeat = useCallback(() => {
     if (masterMutedRef.current || bgmVolumeRef.current <= 0.001) return
     const ctx = ensureContext()
@@ -226,30 +393,90 @@ export function useStageAudio(initialMuted = true): StageAudioControls {
     schedulePulse(0.24, 58, 0.26, peak * 0.65)
   }, [ensureContext])
 
-  /**
-   * 启停柔和低频盛典心跳/蓄力氛围脉冲
-   */
-  const toggleAmbientPulse = useCallback(() => {
+  const stopAmbientInternal = useCallback(() => {
     if (ambientTimerRef.current !== null) {
       window.clearInterval(ambientTimerRef.current)
       ambientTimerRef.current = null
-      setAmbientRunning(false)
-      return
+    }
+    if (bgmAudioRef.current) {
+      bgmAudioRef.current.pause()
+      bgmAudioRef.current.currentTime = 0
+    }
+  }, [])
+
+  const startSynthAmbient = useCallback(() => {
+    if (ambientTimerRef.current !== null) {
+      window.clearInterval(ambientTimerRef.current)
     }
     ensureContext()
     triggerAmbientBeat()
     ambientTimerRef.current = window.setInterval(() => {
       triggerAmbientBeat()
     }, 760)
-    setAmbientRunning(true)
   }, [ensureContext, triggerAmbientBeat])
+
+  const startActiveAmbient = useCallback(() => {
+    stopAmbientInternal()
+    const customUrl = customSourcesRef.current.bgmUrl
+    if (customUrl) {
+      const audio = acquireHtmlAudio(bgmAudioRef, bgmSrcRef, customUrl, true)
+      if (audio) {
+        audio.loop = true
+        audio.muted = masterMutedRef.current
+        audio.volume = clampVolume(bgmVolumeRef.current)
+        try {
+          audio.currentTime = 0
+          const playPromise = audio.play()
+          if (playPromise && typeof playPromise.catch === 'function') {
+            void playPromise.catch(() => {
+              // NOTE: 自定义 BGM 解码或播放失败时，若仍处于开启状态则平滑回退内置盛典脉冲
+              if (ambientRunningRef.current) {
+                startSynthAmbient()
+              }
+            })
+          }
+          return
+        } catch {
+          startSynthAmbient()
+          return
+        }
+      }
+    }
+    startSynthAmbient()
+  }, [acquireHtmlAudio, startSynthAmbient, stopAmbientInternal])
+
+  /**
+   * 启停背景音乐（优先循环播放自定义 BGM 音频，未上传时无缝使用内置低频盛典脉冲）
+   */
+  const toggleAmbientPulse = useCallback(() => {
+    if (ambientRunningRef.current) {
+      ambientRunningRef.current = false
+      stopAmbientInternal()
+      setAmbientRunning(false)
+      return
+    }
+    ambientRunningRef.current = true
+    setAmbientRunning(true)
+    startActiveAmbient()
+  }, [startActiveAmbient, stopAmbientInternal])
+
+  // NOTE: 运行中热更新或清除自定义 BGM 时，立即无缝切轨或回退内置脉冲
+  useEffect(() => {
+    if (ambientRunningRef.current) {
+      startActiveAmbient()
+    }
+  }, [bgmUrl, startActiveAmbient])
 
   useEffect(() => {
     return () => {
-      if (ambientTimerRef.current !== null) {
-        window.clearInterval(ambientTimerRef.current)
-        ambientTimerRef.current = null
-      }
+      ambientRunningRef.current = false
+      stopAmbientInternal()
+      disposeHtmlAudio(bgmAudioRef.current)
+      bgmAudioRef.current = null
+      disposeHtmlAudio(fanfareAudioRef.current)
+      fanfareAudioRef.current = null
+      disposeHtmlAudio(sfxAudioRef.current)
+      sfxAudioRef.current = null
       if (ctxRef.current) {
         void ctxRef.current.close().catch(() => {
           // NOTE: 卸载时静默回收音频上下文，防止浏览器音频句柄泄漏
@@ -257,7 +484,7 @@ export function useStageAudio(initialMuted = true): StageAudioControls {
         ctxRef.current = null
       }
     }
-  }, [])
+  }, [stopAmbientInternal])
 
   return {
     masterMuted,

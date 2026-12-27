@@ -474,6 +474,24 @@ export function Sphere3dCanvas({
           >
             CONGRATULATIONS · SYSTEM RANDOM VERIFIED
           </div>
+          {spotlightWinners[0]?.prize_image_url && (
+            <img
+              src={spotlightWinners[0].prize_image_url}
+              alt={spotlightWinners[0].prize_name}
+              style={{
+                position: 'relative',
+                zIndex: 2,
+                maxHeight: 120,
+                maxWidth: 260,
+                borderRadius: 14,
+                objectFit: 'contain',
+                border: '1.5px solid rgba(243, 198, 182, 0.65)',
+                boxShadow: '0 8px 28px rgba(243, 198, 182, 0.24)',
+                background: 'rgba(20, 7, 11, 0.55)',
+                marginBottom: 14,
+              }}
+            />
+          )}
           <h2
             className="champagne-text"
             style={{

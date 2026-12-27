@@ -5,6 +5,8 @@ interface JoinApplyFormProps {
   sessionTitle: string
   allowJoin: boolean
   requirePin: boolean
+  logoUrl?: string | null
+  welcomeText?: string
   onSubmit: (data: {
     display_name: string
     group_name: string
@@ -15,13 +17,15 @@ interface JoinApplyFormProps {
 
 /**
  * 手机端纯离线扫码主动入池申请表单（绛红丝绒电子请柬视觉）
- * @param props 场次入池控制参数与提交回调
+ * @param props 场次入池控制参数、自定义品牌配置与提交回调
  * @returns 入池表单视图
  */
 export function JoinApplyForm({
   sessionTitle,
   allowJoin,
   requirePin,
+  logoUrl,
+  welcomeText,
   onSubmit,
 }: JoinApplyFormProps) {
   const [displayName, setDisplayName] = useState<string>('')
@@ -79,21 +83,37 @@ export function JoinApplyForm({
         }}
       >
         <div style={{ textAlign: 'center', marginBottom: 22 }}>
-          <div
-            style={{
-              width: 44,
-              height: 44,
-              margin: '0 auto 12px',
-              borderRadius: '50%',
-              background: 'var(--secondary-container)',
-              border: '1px solid rgba(243, 198, 182, 0.45)',
-              display: 'grid',
-              placeItems: 'center',
-              color: 'var(--primary)',
-            }}
-          >
-            <SparkIcon size={20} />
-          </div>
+          {logoUrl ? (
+            <img
+              src={logoUrl}
+              alt="品牌徽标"
+              style={{
+                width: 52,
+                height: 52,
+                margin: '0 auto 12px',
+                borderRadius: 14,
+                objectFit: 'cover',
+                display: 'block',
+                border: '1px solid rgba(243, 198, 182, 0.45)',
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                margin: '0 auto 12px',
+                borderRadius: '50%',
+                background: 'var(--secondary-container)',
+                border: '1px solid rgba(243, 198, 182, 0.45)',
+                display: 'grid',
+                placeItems: 'center',
+                color: 'var(--primary)',
+              }}
+            >
+              <SparkIcon size={20} />
+            </div>
+          )}
           <div className="mono" style={{ fontSize: 11, letterSpacing: 3, color: 'var(--primary)', marginBottom: 4 }}>
             INVITATION · LAN PASS
           </div>
@@ -101,7 +121,7 @@ export function JoinApplyForm({
             {sessionTitle}
           </h1>
           <p style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 6 }}>
-            免安装直连局域网 · 入池后锁屏熄屏资格永久保留
+            {welcomeText?.trim() || '免安装直连局域网 · 入池后锁屏熄屏资格永久保留'}
           </p>
         </div>
 

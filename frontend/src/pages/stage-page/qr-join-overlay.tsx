@@ -5,14 +5,15 @@ interface QrJoinOverlayProps {
   joinUrl: string
   participantCount: number
   visible: boolean
+  guideText?: string
 }
 
 /**
  * 本地纯离线生成入场二维码，采用 Stitch 变体 B 绛红丝绒微光卡片并附带无外网 Wi-Fi 保持连接引导
- * @param props 入池地址、当前人数与显隐开关
+ * @param props 入池地址、当前人数、显隐开关与自定义引导文案
  * @returns 大屏右下角可折叠扫码引导浮层
  */
-export function QrJoinOverlay({ joinUrl, participantCount, visible }: QrJoinOverlayProps) {
+export function QrJoinOverlay({ joinUrl, participantCount, visible, guideText }: QrJoinOverlayProps) {
   const [qrDataUrl, setQrDataUrl] = useState<string>('')
   const [collapsed, setCollapsed] = useState<boolean>(false)
 
@@ -142,7 +143,7 @@ export function QrJoinOverlay({ joinUrl, participantCount, visible }: QrJoinOver
           color: 'var(--secondary)',
         }}
       >
-        连入无外网 Wi-Fi 提示无法上网时，请选择【保持连接】
+        {guideText?.trim() || '连入无外网 Wi-Fi 提示无法上网时，请选择【保持连接】'}
       </div>
     </aside>
   )

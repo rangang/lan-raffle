@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { StageGameState } from '../../types/domain'
 
 interface Phase2StageProps {
@@ -812,17 +812,61 @@ export function MajorityVoteStage({ game }: Phase2StageProps) {
 }
 
 /**
+ * 以居中 cover 裁剪方式将自定义图片绘制到正方形画布，确保任意比例照片不变形
+ * @param ctx 目标画布 2D 上下文
+ * @param img 已加载完成的图片元素
+ * @param targetSize 目标正方形画布边长
+ */
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  targetSize: number,
+): void {
+  const srcW = img.naturalWidth || img.width
+  const srcH = img.naturalHeight || img.height
+  if (srcW <= 0 || srcH <= 0) return
+
+  const side = Math.min(srcW, srcH)
+  const sx = (srcW - side) / 2
+  const sy = (srcH - side) / 2
+  ctx.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize)
+}
+
+/**
  * 大屏舞台：马赛克大揭秘 · 猜图王
- * 左侧为 100% 离线 Canvas 逐级清晰谜题画板（360x360），右侧为题目、清晰度进度、A~D 选项与极速猜中 Top 5
+ * 左侧为 100% 离线 Canvas 逐级清晰谜题画板（360x360，优先渲染自定义图片，失败时无缝回退内置 4 套矢量彩绘），右侧为题目、清晰度进度、A~D 选项与极速猜中 Top 5
  * @param props 大屏游戏舞台状态
  * @returns 马赛克大揭秘舞台组件
  */
 export function MosaicRevealStage({ game }: Phase2StageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const [customImage, setCustomImage] = useState<HTMLImageElement | null>(null)
   const isRevealed =
     game.mosaic_revealed_answer !== null && game.mosaic_revealed_answer !== undefined
   const effectiveProgress = isRevealed ? 1 : Math.min(1, Math.max(0, game.mosaic_progress))
   const clarityPercent = Math.round(effectiveProgress * 100)
+  const customImageUrl = game.mosaic_image_url?.trim() || ''
+
+  useEffect(() => {
+    if (!customImageUrl) {
+      setCustomImage(null)
+      return undefined
+    }
+    let active = true
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      if (active) setCustomImage(img)
+    }
+    img.onerror = () => {
+      // NOTE: 自定义谜题图加载失败时自动回退内置矢量彩绘，保证舞台永不黑屏
+      if (active) setCustomImage(null)
+    }
+    img.src = customImageUrl
+    return () => {
+      active = false
+    }
+  }, [customImageUrl])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -836,10 +880,14 @@ export function MosaicRevealStage({ game }: Phase2StageProps) {
 
     ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE)
 
-    // 清晰度达到 98% 或已揭晓时直接绘制 360x360 原生高清矢量图
+    // 清晰度达到 98% 或已揭晓时直接绘制 360x360 原生高清画面
     if (effectiveProgress >= 0.98) {
       ctx.imageSmoothingEnabled = true
-      drawMosaicPuzzleArtwork(ctx, game.mosaic_puzzle_key)
+      if (customImage) {
+        drawCoverImage(ctx, customImage, CANVAS_SIZE)
+      } else {
+        drawMosaicPuzzleArtwork(ctx, game.mosaic_puzzle_key)
+      }
       return
     }
 
@@ -856,15 +904,19 @@ export function MosaicRevealStage({ game }: Phase2StageProps) {
       return
     }
 
-    const scale = gridSize / CANVAS_SIZE
-    offCtx.save()
-    offCtx.scale(scale, scale)
-    drawMosaicPuzzleArtwork(offCtx, game.mosaic_puzzle_key)
-    offCtx.restore()
+    if (customImage) {
+      drawCoverImage(offCtx, customImage, gridSize)
+    } else {
+      const scale = gridSize / CANVAS_SIZE
+      offCtx.save()
+      offCtx.scale(scale, scale)
+      drawMosaicPuzzleArtwork(offCtx, game.mosaic_puzzle_key)
+      offCtx.restore()
+    }
 
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(offscreen, 0, 0, gridSize, gridSize, 0, 0, CANVAS_SIZE, CANVAS_SIZE)
-  }, [game.mosaic_puzzle_key, effectiveProgress])
+  }, [game.mosaic_puzzle_key, customImage, effectiveProgress])
 
   return (
     <div style={{ maxWidth: 1140, margin: '24px auto', padding: '0 32px' }}>
