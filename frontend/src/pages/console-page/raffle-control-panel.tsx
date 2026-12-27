@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRaffleController } from '../../hooks/use-raffle-controller'
 import { requestJson } from '../../services/api-client'
 import type { PrizeTierItem, VisualTheme, WinnerAdmin } from '../../types/domain'
@@ -34,12 +34,53 @@ export function RaffleControlPanel({
   const [requireOnline, setRequireOnline] = useState<boolean>(false)
   const [onlySurvivors, setOnlySurvivors] = useState<boolean>(false)
   const [redeemInput, setRedeemInput] = useState<string>('')
+  const [redeemSearch, setRedeemSearch] = useState<string>('')
+  const [redeemingCode, setRedeemingCode] = useState<string | null>(null)
   const [selectedSnapshot, setSelectedSnapshot] = useState<string>(snapshots[0] || '')
   const [statusNotice, setStatusNotice] = useState<string>('')
   const [restoring, setRestoring] = useState<boolean>(false)
   const [forfeitingId, setForfeitingId] = useState<number | null>(null)
   const restoringLockRef = useRef<boolean>(false)
   const forfeitingLockRef = useRef<boolean>(false)
+  const redeemingLockRef = useRef<boolean>(false)
+
+  // 计算核销台进度统计与过滤后的中奖记录（待核销优先排在前面）
+  const redemptionStats = useMemo(() => {
+    let pendingCount = 0
+    let redeemedCount = 0
+    for (const win of winners) {
+      if (win.status === 'valid') pendingCount += 1
+      else if (win.status === 'redeemed') redeemedCount += 1
+    }
+    const activeTotal = pendingCount + redeemedCount
+    const progressPercent = activeTotal > 0 ? Math.round((redeemedCount / activeTotal) * 100) : 0
+    return {
+      pendingCount,
+      redeemedCount,
+      activeTotal,
+      progressPercent,
+    }
+  }, [winners])
+
+  const filteredRedeemWinners = useMemo(() => {
+    const keyword = redeemSearch.trim().toLowerCase()
+    const activeWinners = winners.filter(
+      (win) => win.status === 'valid' || win.status === 'redeemed',
+    )
+    const matched = keyword
+      ? activeWinners.filter(
+          (win) =>
+            win.display_name.toLowerCase().includes(keyword) ||
+            win.lucky_number.toLowerCase().includes(keyword) ||
+            win.redemption_code.toLowerCase().includes(keyword) ||
+            win.prize_name.toLowerCase().includes(keyword),
+        )
+      : activeWinners
+    return [...matched].sort((a, b) => {
+      if (a.status === b.status) return b.win_record_id - a.win_record_id
+      return a.status === 'valid' ? -1 : 1
+    })
+  }, [winners, redeemSearch])
 
   useEffect(() => {
     if (!selectedSnapshot || !snapshots.includes(selectedSnapshot)) {
@@ -101,16 +142,28 @@ export function RaffleControlPanel({
     }
   }
 
-  const handleRedeem = async () => {
-    if (!redeemInput.trim()) return
+  const handleRedeemCode = async (rawCode: string, clearInput: boolean) => {
+    const normalized = rawCode.trim().toUpperCase()
+    if (!normalized || redeemingLockRef.current) return
+    redeemingLockRef.current = true
+    setRedeemingCode(normalized)
     setStatusNotice('')
     try {
-      const res = await redeemTicketCode(redeemInput.trim())
-      setStatusNotice(`核销成功：${res.display_name} (${res.prize_name})`)
-      setRedeemInput('')
+      const res = await redeemTicketCode(normalized)
+      setStatusNotice(`核销成功：${res.display_name} (${res.prize_name})，手机端已实时翻转`)
+      if (clearInput) {
+        setRedeemInput('')
+      }
     } catch (err) {
       setStatusNotice(err instanceof Error ? err.message : '核销失败')
+    } finally {
+      redeemingLockRef.current = false
+      setRedeemingCode(null)
     }
+  }
+
+  const handleRedeem = async () => {
+    await handleRedeemCode(redeemInput, true)
   }
 
   const handleRestoreSnapshot = async () => {
@@ -142,10 +195,57 @@ export function RaffleControlPanel({
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div className="velvet-surface" style={{ padding: 16, borderRadius: 14 }}>
-          <div style={{ fontWeight: 700, marginBottom: 12, color: 'var(--primary)' }}>
-            门店 / 领奖台 6 位防伪码核销
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 10,
+            }}
+          >
+            <div style={{ fontWeight: 700, color: 'var(--primary)' }}>
+              门店 / 领奖台 6 位防伪码核销
+            </div>
+            <div className="mono" style={{ fontSize: 12, color: 'var(--secondary)' }}>
+              待核销 {redemptionStats.pendingCount} · 已核销 {redemptionStats.redeemedCount} / 总中奖{' '}
+              {redemptionStats.activeTotal}
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 10 }}>
+
+          {/* 核销进度统计条 */}
+          <div style={{ marginBottom: 14 }}>
+            <div
+              style={{
+                height: 8,
+                borderRadius: 999,
+                background: 'rgba(74, 35, 45, 0.7)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${redemptionStats.progressPercent}%`,
+                  height: '100%',
+                  background: 'linear-gradient(90deg, var(--primary), var(--secondary))',
+                  transition: 'width 0.25s ease',
+                }}
+              />
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: 11,
+                color: 'var(--on-surface-variant)',
+                marginTop: 4,
+              }}
+            >
+              <span>有效待核销 {redemptionStats.pendingCount} 人</span>
+              <span className="mono">核销进度 {redemptionStats.progressPercent}%</span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 10, marginBottom: 14 }}>
             <input
               className="mono"
               value={redeemInput}
@@ -154,9 +254,98 @@ export function RaffleControlPanel({
               placeholder="输入 6 位核销码"
               style={{ width: 200 }}
             />
-            <button type="button" onClick={() => void handleRedeem()} className="btn btn-primary">
-              验证并核销领奖
+            <button
+              type="button"
+              disabled={redeemingCode !== null}
+              onClick={() => void handleRedeem()}
+              className="btn btn-primary"
+            >
+              {redeemingCode !== null ? '核销中...' : '验证并核销领奖'}
             </button>
+          </div>
+
+          {/* 快捷搜索过滤与一键核销列表 */}
+          <div style={{ borderTop: '1px solid rgba(74, 35, 45, 0.55)', paddingTop: 12 }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+              <input
+                value={redeemSearch}
+                onChange={(e) => setRedeemSearch(e.target.value)}
+                placeholder="快捷搜索：输入姓名、幸运编号或 6 位核销码"
+                style={{ flex: 1 }}
+              />
+              {redeemSearch && (
+                <button
+                  type="button"
+                  onClick={() => setRedeemSearch('')}
+                  className="btn btn-secondary"
+                  style={{ padding: '6px 12px', fontSize: 12 }}
+                >
+                  清空
+                </button>
+              )}
+            </div>
+
+            <div style={{ maxHeight: 220, overflowY: 'auto' }}>
+              {filteredRedeemWinners.length === 0 ? (
+                <div
+                  style={{
+                    padding: '14px 0',
+                    textAlign: 'center',
+                    fontSize: 12,
+                    color: 'var(--on-surface-variant)',
+                  }}
+                >
+                  {redemptionStats.activeTotal === 0
+                    ? '本场暂无中奖核销记录'
+                    : '未匹配到符合条件的中奖记录'}
+                </div>
+              ) : (
+                filteredRedeemWinners.map((win) => (
+                  <div
+                    key={win.win_record_id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '8px 0',
+                      borderBottom: '1px solid rgba(74, 35, 45, 0.45)',
+                      fontSize: 13,
+                      gap: 10,
+                    }}
+                  >
+                    <div>
+                      <strong style={{ color: 'var(--primary)' }}>[{win.prize_name}]</strong>{' '}
+                      <span>{win.display_name}</span>{' '}
+                      <span className="mono" style={{ fontSize: 12, color: 'var(--on-surface-variant)' }}>
+                        {win.lucky_number} · 核销码 {win.redemption_code}
+                      </span>
+                    </div>
+                    {win.status === 'valid' ? (
+                      <button
+                        type="button"
+                        disabled={redeemingCode !== null}
+                        onClick={() => void handleRedeemCode(win.redemption_code, false)}
+                        className="btn btn-primary"
+                        style={{ padding: '4px 12px', fontSize: 12, flexShrink: 0 }}
+                      >
+                        {redeemingCode === win.redemption_code ? '核销中...' : '立即核销'}
+                      </button>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: 12,
+                          color: 'var(--success)',
+                          fontWeight: 600,
+                          flexShrink: 0,
+                        }}
+                      >
+                        已核销
+                      </span>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
 
