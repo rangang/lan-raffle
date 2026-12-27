@@ -126,6 +126,29 @@ async def participant_websocket(websocket: WebSocket) -> None:
                         "remaining": engine.remaining_lucky_bags,
                     }
                 )
+            elif msg_type == "cash_batch":
+                # NOTE: 保护客户端传入的非整型数钞增量，防止畸形报文崩掉连接
+                try:
+                    delta = int(data.get("delta", 0))
+                except (ValueError, TypeError):
+                    continue
+                engine.handle_cash_batch(participant_id, delta)
+            elif msg_type == "majority_vote":
+                # NOTE: 保护客户端传入的非整型多数派选项索引
+                try:
+                    option_index = int(data.get("option_index", -1))
+                except (ValueError, TypeError):
+                    continue
+                engine.handle_majority_vote(participant_id, option_index)
+            elif msg_type == "mosaic_guess":
+                # NOTE: 保护客户端传入的非整型马赛克猜测索引
+                try:
+                    option_index = int(data.get("option_index", -1))
+                except (ValueError, TypeError):
+                    continue
+                score = engine.handle_mosaic_guess(participant_id, option_index)
+                if score is not None:
+                    await websocket.send_json({"type": "mosaic_result", "score": score})
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:

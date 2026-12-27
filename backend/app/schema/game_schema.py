@@ -1,7 +1,15 @@
 from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
-GameType = Literal["idle", "survivor_quiz", "tug_of_war", "barrage_lucky_bag"]
+GameType = Literal[
+    "idle",
+    "survivor_quiz",
+    "tug_of_war",
+    "barrage_lucky_bag",
+    "cash_rush",
+    "majority_vote",
+    "mosaic_reveal",
+]
 
 
 class QuizQuestionPayload(BaseModel):
@@ -11,6 +19,23 @@ class QuizQuestionPayload(BaseModel):
     options: List[str] = Field(min_length=2, max_length=4)
     correct_index: int = Field(ge=0, le=3)
     time_limit_sec: int = Field(default=8, ge=3, le=30)
+
+
+class MajorityTopicPayload(BaseModel):
+    """心有灵犀多数派题目配置"""
+
+    prompt: str = Field(min_length=1, max_length=120)
+    options: List[str] = Field(min_length=2, max_length=6)
+
+
+class MosaicPuzzlePayload(BaseModel):
+    """马赛克大揭秘拼图配置"""
+
+    prompt: str = Field(default="猜猜大屏上是什么？", min_length=1, max_length=120)
+    puzzle_key: str = Field(default="coffee", min_length=1, max_length=64)
+    options: List[str] = Field(min_length=2, max_length=4)
+    correct_index: int = Field(ge=0, le=3)
+    duration_sec: int = Field(default=15, ge=5, le=60)
 
 
 class GameDirectorCommand(BaseModel):
@@ -24,6 +49,12 @@ class GameDirectorCommand(BaseModel):
         "tug_finish",
         "lucky_bag_start",
         "freeze_barrage_draw",
+        "cash_start",
+        "cash_finish",
+        "majority_push_topic",
+        "majority_reveal",
+        "mosaic_start",
+        "mosaic_reveal_answer",
         "reset_to_idle",
     ]
     game_type: Optional[GameType] = None
@@ -31,6 +62,10 @@ class GameDirectorCommand(BaseModel):
     duration_sec: int = Field(default=30, ge=5, le=180)
     bag_reward_quota: int = Field(default=20, ge=1, le=500)
     double_winner_camp_weight: bool = True
+    qualify_top_n: int = Field(default=10, ge=1, le=500)
+    cash_finals_only: bool = False
+    majority_topic: Optional[MajorityTopicPayload] = None
+    mosaic_puzzle: Optional[MosaicPuzzlePayload] = None
 
 
 class LeaderboardEntry(BaseModel):
@@ -69,3 +104,26 @@ class StageGameStateView(BaseModel):
     frozen_winner: Optional[BarrageItemView] = None
     remaining_lucky_bags: int = 0
     option_counts: Dict[int, int] = {}
+
+    # 疯狂数钞票状态
+    cash_total: int = 0
+    cash_is_finals: bool = False
+    cash_top10: List[LeaderboardEntry] = Field(default_factory=list)
+    cash_finalist_ids: List[int] = Field(default_factory=list)
+
+    # 心有灵犀多数派状态
+    majority_prompt: str = ""
+    majority_options: List[str] = Field(default_factory=list)
+    majority_counts: Dict[int, int] = Field(default_factory=dict)
+    majority_winning_option: Optional[int] = None
+    majority_outlier_name: Optional[str] = None
+    majority_outlier_option: Optional[int] = None
+    majority_top5: List[LeaderboardEntry] = Field(default_factory=list)
+
+    # 马赛克大揭秘状态
+    mosaic_prompt: str = ""
+    mosaic_puzzle_key: str = "coffee"
+    mosaic_options: List[str] = Field(default_factory=list)
+    mosaic_progress: float = 0.0
+    mosaic_revealed_answer: Optional[int] = None
+    mosaic_top5: List[LeaderboardEntry] = Field(default_factory=list)

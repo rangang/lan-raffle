@@ -1,5 +1,6 @@
 from collections import deque
 import secrets
+import time
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,6 +53,33 @@ class InMemoryGameEngine:
         self._frozen_winner: Optional[BarrageItemView] = None
         self._remaining_bags: int = 0
         self._bag_claimed_pids: Set[int] = set()
+
+        # 疯狂数钞票状态
+        self._cash_total: int = 0
+        self._cash_is_finals: bool = False
+        self._cash_scores: Dict[int, int] = {}
+        self._cash_finalist_ids: List[int] = []
+        self._cash_finalist_set: Set[int] = set()
+
+        # 心有灵犀多数派状态
+        self._majority_prompt: str = ""
+        self._majority_options: List[str] = []
+        self._majority_votes: Dict[int, int] = {}
+        self._majority_winning_option: Optional[int] = None
+        self._majority_outlier_name: Optional[str] = None
+        self._majority_outlier_option: Optional[int] = None
+        self._majority_scores: Dict[int, int] = {}
+
+        # 马赛克大揭秘状态
+        self._mosaic_prompt: str = ""
+        self._mosaic_puzzle_key: str = "coffee"
+        self._mosaic_options: List[str] = []
+        self._mosaic_correct_index: int = 0
+        self._mosaic_started_at: float = 0.0
+        self._mosaic_duration_sec: int = 15
+        self._mosaic_answered_pids: Set[int] = set()
+        self._mosaic_revealed_answer: Optional[int] = None
+        self._mosaic_scores: Dict[int, int] = {}
 
     @property
     def remaining_lucky_bags(self) -> int:
@@ -168,6 +196,121 @@ class InMemoryGameEngine:
             if self._barrages:
                 self._frozen_winner = _RNG.choice(list(self._barrages))
 
+        elif cmd.action == "cash_start":
+            self.active_game = "cash_rush"
+            self.phase = "running"
+            self._cash_is_finals = cmd.cash_finals_only
+            self._cash_total = 0
+            self._cash_scores.clear()
+
+        elif cmd.action == "cash_finish":
+            self.active_game = "cash_rush"
+            self.phase = "finished"
+            ranked_cash = self._build_ranked_board(self._cash_scores)
+            finalist_ids = [entry.participant_id for entry in ranked_cash[: cmd.qualify_top_n]]
+            self._cash_finalist_ids = finalist_ids
+            self._cash_finalist_set = set(finalist_ids)
+            await game_repo.archive_game_round(
+                db,
+                session_id=active_session.id,
+                game_type="cash_rush",
+                summary={
+                    "cash_total": self._cash_total,
+                    "cash_is_finals": self._cash_is_finals,
+                    "finalist_ids": finalist_ids,
+                },
+            )
+            await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason="cash_finish")
+
+        elif cmd.action == "majority_push_topic" and cmd.majority_topic:
+            self.active_game = "majority_vote"
+            self.phase = "voting"
+            self._majority_prompt = sanitize_plain_text(cmd.majority_topic.prompt)
+            self._majority_options = [
+                sanitize_plain_text(opt) for opt in cmd.majority_topic.options
+            ]
+            self._majority_votes.clear()
+            self._majority_winning_option = None
+            self._majority_outlier_name = None
+            self._majority_outlier_option = None
+
+        elif cmd.action == "majority_reveal":
+            if self.active_game == "majority_vote" and self.phase == "voting":
+                self.phase = "revealed"
+                counts: Dict[int, int] = {}
+                for opt_idx in self._majority_votes.values():
+                    counts[opt_idx] = counts.get(opt_idx, 0) + 1
+
+                if counts:
+                    winning_option = max(counts.keys(), key=lambda idx: counts[idx])
+                    self._majority_winning_option = winning_option
+                    # 所有投中最高票选项的参与者累计默契总分 +1
+                    for pid, voted_idx in self._majority_votes.items():
+                        if voted_idx == winning_option and pid in self._participant_meta:
+                            self._majority_scores[pid] = self._majority_scores.get(pid, 0) + 1
+
+                    # 在所有票数 > 0 且非最高票的选项中捕捉最低票作为「全场显眼包」
+                    non_winning = [
+                        (idx, cnt)
+                        for idx, cnt in counts.items()
+                        if cnt > 0 and idx != winning_option
+                    ]
+                    if non_winning:
+                        min_votes = min(cnt for _, cnt in non_winning)
+                        lowest_options = [idx for idx, cnt in non_winning if cnt == min_votes]
+                        outlier_option = _RNG.choice(lowest_options)
+                        outlier_pids = [
+                            pid
+                            for pid, voted_idx in self._majority_votes.items()
+                            if voted_idx == outlier_option and pid in self._participant_meta
+                        ]
+                        if outlier_pids:
+                            chosen_pid = _RNG.choice(outlier_pids)
+                            self._majority_outlier_option = outlier_option
+                            self._majority_outlier_name = self._participant_meta[chosen_pid][0]
+
+                await game_repo.archive_game_round(
+                    db,
+                    session_id=active_session.id,
+                    game_type="majority_vote",
+                    summary={
+                        "prompt": self._majority_prompt,
+                        "counts": counts,
+                        "winning_option": self._majority_winning_option,
+                        "outlier_name": self._majority_outlier_name,
+                        "outlier_option": self._majority_outlier_option,
+                    },
+                )
+
+        elif cmd.action == "mosaic_start" and cmd.mosaic_puzzle:
+            self.active_game = "mosaic_reveal"
+            self.phase = "guessing"
+            self._mosaic_prompt = sanitize_plain_text(cmd.mosaic_puzzle.prompt)
+            self._mosaic_puzzle_key = sanitize_plain_text(cmd.mosaic_puzzle.puzzle_key) or "coffee"
+            self._mosaic_options = [
+                sanitize_plain_text(opt) for opt in cmd.mosaic_puzzle.options
+            ]
+            self._mosaic_correct_index = cmd.mosaic_puzzle.correct_index
+            self._mosaic_duration_sec = cmd.mosaic_puzzle.duration_sec
+            self._mosaic_started_at = time.monotonic()
+            self._mosaic_answered_pids.clear()
+            self._mosaic_revealed_answer = None
+
+        elif cmd.action == "mosaic_reveal_answer":
+            if self.active_game == "mosaic_reveal":
+                self.phase = "revealed"
+                self._mosaic_revealed_answer = self._mosaic_correct_index
+                await game_repo.archive_game_round(
+                    db,
+                    session_id=active_session.id,
+                    game_type="mosaic_reveal",
+                    summary={
+                        "prompt": self._mosaic_prompt,
+                        "puzzle_key": self._mosaic_puzzle_key,
+                        "correct_index": self._mosaic_correct_index,
+                    },
+                )
+
         return self.build_stage_state()
 
     def handle_quiz_answer(self, participant_id: int, option_index: int) -> bool:
@@ -235,17 +378,115 @@ class InMemoryGameEngine:
         self._bag_claimed_pids.add(participant_id)
         return True
 
+    def handle_cash_batch(self, participant_id: int, delta: int) -> bool:
+        """处理疯狂数钞票 200ms 聚合上报增量，支持决赛晋级名单门槛与防作弊单包截断"""
+        if self.active_game != "cash_rush" or self.phase != "running":
+            return False
+        if participant_id not in self._participant_meta:
+            return False
+        parsed_delta = int(delta)
+        if parsed_delta <= 0:
+            return False
+        # NOTE: 决赛模式下若存在上一轮晋级名单，未晋级玩家仅可观战不可计分
+        if (
+            self._cash_is_finals
+            and self._cash_finalist_set
+            and participant_id not in self._cash_finalist_set
+        ):
+            return False
+        clamped_delta = min(parsed_delta, 25)
+        self._cash_total += clamped_delta
+        self._cash_scores[participant_id] = self._cash_scores.get(participant_id, 0) + clamped_delta
+        return True
+
+    def handle_majority_vote(self, participant_id: int, option_index: int) -> bool:
+        """处理心有灵犀多数派投票（每人每轮仅首次有效投票生效）"""
+        if self.active_game != "majority_vote" or self.phase != "voting":
+            return False
+        if participant_id not in self._participant_meta:
+            return False
+        if participant_id in self._majority_votes:
+            return False
+        if 0 <= option_index < len(self._majority_options):
+            self._majority_votes[participant_id] = option_index
+            return True
+        return False
+
+    def handle_mosaic_guess(self, participant_id: int, option_index: int) -> Optional[int]:
+        """
+        处理马赛克大揭秘作答（每人每题仅首次作答有效，服务端权威计时决定得分）：
+        - 答对返回 100~1000 之间的阶梯得分并累加到个人榜
+        - 答错标记已作答并返回 0
+        - 非法或重复提交返回 None
+        """
+        if self.active_game != "mosaic_reveal" or self.phase != "guessing":
+            return None
+        if participant_id not in self._participant_meta:
+            return None
+        if participant_id in self._mosaic_answered_pids:
+            return None
+        if not (0 <= option_index < len(self._mosaic_options)):
+            return None
+
+        self._mosaic_answered_pids.add(participant_id)
+        if option_index == self._mosaic_correct_index:
+            elapsed = max(0.0, time.monotonic() - self._mosaic_started_at)
+            duration = max(1, self._mosaic_duration_sec)
+            score = max(100, int(1000 - (elapsed / duration) * 900))
+            self._mosaic_scores[participant_id] = self._mosaic_scores.get(participant_id, 0) + score
+            return score
+        return 0
+
+    def _build_ranked_board(self, score_map: Dict[int, int]) -> List[LeaderboardEntry]:
+        """根据内存得分字典构建按分数降序排列的排行榜"""
+        board: List[LeaderboardEntry] = []
+        for pid, score in score_map.items():
+            meta = self._participant_meta.get(pid)
+            if meta is None:
+                continue
+            board.append(
+                LeaderboardEntry(
+                    participant_id=pid,
+                    display_name=meta[0],
+                    group_name=meta[1],
+                    score=score,
+                )
+            )
+        board.sort(key=lambda entry: (-entry.score, entry.participant_id))
+        return board
+
+    def _compute_mosaic_progress(self) -> float:
+        """依据服务端单调时钟计算马赛克清晰度进度（0.0 ~ 1.0）"""
+        if self.active_game != "mosaic_reveal":
+            return 0.0
+        if self.phase == "revealed":
+            return 1.0
+        if self.phase == "guessing" and self._mosaic_started_at > 0:
+            elapsed = max(0.0, time.monotonic() - self._mosaic_started_at)
+            duration = max(1, self._mosaic_duration_sec)
+            return round(min(1.0, elapsed / duration), 4)
+        return 0.0
+
     def build_compact_mobile_frame(self) -> Dict[str, Any]:
-        """生成 <64 Bytes 级别的手机端 1Hz 极简同步帧"""
+        """生成 <96 Bytes 级别的手机端 1Hz 极简同步帧"""
+        if self.active_game == "majority_vote":
+            option_count = len(self._majority_options)
+        elif self.active_game == "mosaic_reveal":
+            option_count = len(self._mosaic_options)
+        else:
+            option_count = len(self._question_options)
+
         return {
             "t": "sync",
             "g": self.active_game,
             "p": self.phase,
             "sc": len(self._survivor_ids),
-            "oc": len(self._question_options),
+            "oc": option_count,
             "r": self._red_score,
             "b": self._blue_score,
             "lb": self._remaining_bags,
+            "ct": self._cash_total,
+            "cf": 1 if self._cash_is_finals else 0,
         }
 
     def build_stage_state(self) -> StageGameStateView:
@@ -274,6 +515,14 @@ class InMemoryGameEngine:
         for ans_idx in self._current_answers.values():
             option_counts[ans_idx] = option_counts.get(ans_idx, 0) + 1
 
+        majority_counts: Dict[int, int] = {}
+        for voted_idx in self._majority_votes.values():
+            majority_counts[voted_idx] = majority_counts.get(voted_idx, 0) + 1
+
+        cash_board = self._build_ranked_board(self._cash_scores)
+        majority_board = self._build_ranked_board(self._majority_scores)
+        mosaic_board = self._build_ranked_board(self._mosaic_scores)
+
         return StageGameStateView(
             active_game=self.active_game,
             phase=self.phase,
@@ -290,4 +539,21 @@ class InMemoryGameEngine:
             frozen_winner=self._frozen_winner,
             remaining_lucky_bags=self._remaining_bags,
             option_counts=option_counts,
+            cash_total=self._cash_total,
+            cash_is_finals=self._cash_is_finals,
+            cash_top10=cash_board[:10],
+            cash_finalist_ids=list(self._cash_finalist_ids),
+            majority_prompt=self._majority_prompt,
+            majority_options=self._majority_options,
+            majority_counts=majority_counts,
+            majority_winning_option=self._majority_winning_option,
+            majority_outlier_name=self._majority_outlier_name,
+            majority_outlier_option=self._majority_outlier_option,
+            majority_top5=majority_board[:5],
+            mosaic_prompt=self._mosaic_prompt,
+            mosaic_puzzle_key=self._mosaic_puzzle_key,
+            mosaic_options=self._mosaic_options,
+            mosaic_progress=self._compute_mosaic_progress(),
+            mosaic_revealed_answer=self._mosaic_revealed_answer,
+            mosaic_top5=mosaic_board[:5],
         )
