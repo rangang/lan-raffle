@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import gsap from 'gsap'
 import * as THREE from 'three'
 import type { ParticipantPublic, WinnerPublic } from '../../types/domain'
 
 const MAX_VISIBLE_SLOTS = 240
-const SPHERE_RADIUS = 185
-const MAX_FRAME_DELTA_SEC = 0.05
-const IDLE_ROTATION_RAD_PER_SEC = 0.72
-const SPOTLIGHT_ROTATION_RAD_PER_SEC = 0.12
+const MAX_DELTA_SECONDS = 0.05
+const NORMAL_RAD_PER_SEC = 0.55
+const SPOTLIGHT_RAD_PER_SEC = 0.14
 
 interface Sphere3dCanvasProps {
   participants: ParticipantPublic[]
   spotlightWinners: WinnerPublic[]
+  onDismissSpotlight?: () => void
 }
 
-interface SpriteCacheEntry {
+interface CachedSpriteEntry {
   signature: string
   texture: THREE.CanvasTexture
   material: THREE.SpriteMaterial
@@ -21,29 +22,38 @@ interface SpriteCacheEntry {
 }
 
 /**
- * 绘制离线 Canvas 名牌贴图供 Three.js Sprite 实例使用
+ * 绘制 Stitch 变体 B 绛红丝绒 + 玫瑰香槟描边名牌贴图供 Three.js Sprite 复用
  * @param label 主名称
- * @param subLabel 编号或分组
+ * @param subLabel 编号与分组
+ * @param boosted 是否拥有双倍权重高光
  * @returns Three.js 纹理对象
  */
-function buildBadgeTexture(label: string, subLabel: string): THREE.CanvasTexture {
+function buildBadgeTexture(label: string, subLabel: string, boosted: boolean): THREE.CanvasTexture {
   const canvas = document.createElement('canvas')
-  canvas.width = 256
-  canvas.height = 112
+  canvas.width = 280
+  canvas.height = 116
   const ctx = canvas.getContext('2d')
   if (ctx) {
-    ctx.fillStyle = 'rgba(30, 40, 70, 0.92)'
-    ctx.strokeStyle = '#f5b942'
-    ctx.lineWidth = 4
-    ctx.strokeRect(4, 4, 248, 104)
-    ctx.fillRect(6, 6, 244, 100)
-    ctx.fillStyle = '#ffffff'
-    ctx.font = 'bold 30px sans-serif'
+    const grad = ctx.createLinearGradient(0, 0, 280, 116)
+    grad.addColorStop(0, boosted ? 'rgba(66, 28, 39, 0.96)' : 'rgba(38, 15, 22, 0.92)')
+    grad.addColorStop(1, 'rgba(20, 7, 11, 0.96)')
+
+    ctx.fillStyle = grad
+    ctx.strokeStyle = boosted ? '#f5d0a9' : 'rgba(243, 198, 182, 0.52)'
+    ctx.lineWidth = boosted ? 3 : 2
+    ctx.beginPath()
+    ctx.roundRect(4, 4, 272, 108, 14)
+    ctx.fill()
+    ctx.stroke()
+
+    ctx.fillStyle = '#faf3f0'
+    ctx.font = '600 30px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText(label.slice(0, 8), 128, 52)
-    ctx.fillStyle = '#f5b942'
-    ctx.font = '20px sans-serif'
-    ctx.fillText(subLabel.slice(0, 12), 128, 86)
+    ctx.fillText(label.slice(0, 8), 140, 54)
+
+    ctx.fillStyle = boosted ? '#f5d0a9' : '#f3c6b6'
+    ctx.font = '500 18px ui-monospace, SFMono-Regular, monospace'
+    ctx.fillText(subLabel.slice(0, 16), 140, 88)
   }
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = THREE.SRGBColorSpace
@@ -51,22 +61,127 @@ function buildBadgeTexture(label: string, subLabel: string): THREE.CanvasTexture
 }
 
 /**
- * 千人级 3D 星球抽奖舞台：
- * 当入池人数超过 240 人时自动启用虚拟槽位采样，后台仍由服务端对全量 1000 人执行真随机抽取，确保核显本稳锁 60FPS
- * @param props 参与者脱敏列表与最新定格中奖列表
- * @returns 3D 星球与开奖特写层
+ * 释放缓存条目持有的纹理与材质显存
+ * @param entry 缓存条目
  */
-export function Sphere3dCanvas({ participants, spotlightWinners }: Sphere3dCanvasProps) {
+function disposeSpriteEntry(entry: CachedSpriteEntry): void {
+  entry.texture.dispose()
+  entry.material.dispose()
+}
+
+/**
+ * 绛红丝绒 3D 星河球体抽奖舞台：
+ * - 单次挂载复用 WebGLRenderer（零上下文耗尽风险）
+ * - 超 240 人自动启用虚拟槽位采样，后台全量真随机，核显稳锁 60FPS
+ * - 开奖瞬间由 GSAP 驱动镜头推近、丝绒中奖铭牌错峰弹性入场与玫瑰香槟金粒子礼花绽放
+ * @param props 参与者脱敏列表与最新定格中奖列表
+ * @returns 3D 星河舞台与电影级开奖仪式层
+ */
+export function Sphere3dCanvas({
+  participants,
+  spotlightWinners,
+  onDismissSpotlight,
+}: Sphere3dCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
+  const confettiRef = useRef<HTMLCanvasElement | null>(null)
+  const overlayRef = useRef<HTMLDivElement | null>(null)
   const groupRef = useRef<THREE.Group | null>(null)
-  const cacheRef = useRef<Map<string, SpriteCacheEntry>>(new Map())
-  const [webglFailed, setWebglFailed] = useState<boolean>(false)
-  // NOTE: 使用 Ref 在动画循环中动态切换转速，避免开奖特写显隐触发任何场景重建
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null)
+  const cacheRef = useRef<Map<string, CachedSpriteEntry>>(new Map())
   const hasSpotlightRef = useRef<boolean>(spotlightWinners.length > 0)
+  const [webglFailed, setWebglFailed] = useState<boolean>(false)
 
   useEffect(() => {
     hasSpotlightRef.current = spotlightWinners.length > 0
+    if (cameraRef.current) {
+      // NOTE: 开奖瞬间由 GSAP 平滑推进镜头增强舞台沉浸感，收起时拉回巡航视距
+      gsap.to(cameraRef.current.position, {
+        z: spotlightWinners.length > 0 ? 336 : 420,
+        duration: 0.8,
+        ease: 'power3.out',
+      })
+    }
   }, [spotlightWinners.length])
+
+  // NOTE: 中奖铭牌 GSAP 错峰弹性入场 + 玫瑰香槟金礼花粒子绽放
+  useEffect(() => {
+    if (spotlightWinners.length === 0) return undefined
+
+    const overlayEl = overlayRef.current
+    if (overlayEl) {
+      const cards = overlayEl.querySelectorAll('.winner-plaque-card')
+      gsap.fromTo(
+        cards,
+        { opacity: 0, y: 36, scale: 0.88 },
+        {
+          opacity: 1,
+          y: 0,
+          scale: 1,
+          duration: 0.65,
+          stagger: 0.1,
+          ease: 'back.out(1.4)',
+        },
+      )
+    }
+
+    const canvas = confettiRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return undefined
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const width = canvas.clientWidth || window.innerWidth
+    const height = canvas.clientHeight || window.innerHeight
+    canvas.width = width * dpr
+    canvas.height = height * dpr
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+    const palette = ['#f3c6b6', '#f5d0a9', '#faf3f0', '#d99b88', '#fb7185']
+    const sparks = Array.from({ length: 76 }, () => {
+      const angle = Math.random() * Math.PI * 2
+      const speed = 2.2 + Math.random() * 6.5
+      return {
+        x: width / 2,
+        y: height * 0.44,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 2.6,
+        size: 2.5 + Math.random() * 4.5,
+        color: palette[Math.floor(Math.random() * palette.length)],
+        alpha: 1,
+      }
+    })
+
+    let rafId = 0
+    const tickConfetti = () => {
+      ctx.clearRect(0, 0, width, height)
+      let alive = false
+      for (const s of sparks) {
+        s.x += s.vx
+        s.y += s.vy
+        s.vy += 0.12
+        s.vx *= 0.985
+        s.alpha -= 0.012
+        if (s.alpha > 0.02) {
+          alive = true
+          ctx.save()
+          ctx.globalAlpha = s.alpha
+          ctx.fillStyle = s.color
+          ctx.beginPath()
+          ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.restore()
+        }
+      }
+      if (alive) {
+        rafId = window.requestAnimationFrame(tickConfetti)
+      }
+    }
+    rafId = window.requestAnimationFrame(tickConfetti)
+
+    return () => {
+      window.cancelAnimationFrame(rafId)
+    }
+  }, [spotlightWinners])
 
   const visibleSlice = useMemo(() => {
     if (participants.length <= MAX_VISIBLE_SLOTS) {
@@ -76,7 +191,7 @@ export function Sphere3dCanvas({ participants, spotlightWinners }: Sphere3dCanva
     return Array.from({ length: MAX_VISIBLE_SLOTS }, (_, i) => participants[Math.floor(i * step)])
   }, [participants])
 
-  // NOTE: WebGLRenderer 与动画主循环仅在挂载时初始化一次，避免名单增量入池时销毁上下文与重置星球旋转角度
+  // NOTE: WebGLRenderer 仅在组件挂载时创建一次，彻底避免高峰扫码重建耗尽 WebGL 上下文
   useEffect(() => {
     const container = mountRef.current
     if (!container) return undefined
@@ -93,8 +208,9 @@ export function Sphere3dCanvas({ participants, spotlightWinners }: Sphere3dCanva
     const width = container.clientWidth || window.innerWidth
     const height = container.clientHeight || window.innerHeight
     const scene = new THREE.Scene()
-    const camera = new THREE.PerspectiveCamera(55, width / height, 0.1, 1000)
+    const camera = new THREE.PerspectiveCamera(52, width / height, 0.1, 1000)
     camera.position.z = 420
+    cameraRef.current = camera
 
     renderer.setSize(width, height)
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -104,35 +220,37 @@ export function Sphere3dCanvas({ participants, spotlightWinners }: Sphere3dCanva
     scene.add(group)
     groupRef.current = group
 
+    const cache = cacheRef.current
     let contextLost = false
+    let frameId = 0
+    let lastTime = performance.now()
+
     const handleContextLost = (event: Event) => {
       event.preventDefault()
       contextLost = true
     }
     const handleContextRestored = () => {
       contextLost = false
+      lastTime = performance.now()
     }
-    renderer.domElement.addEventListener('webglcontextlost', handleContextLost)
-    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored)
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost, false)
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored, false)
 
-    let frameId = 0
-    let lastTime = performance.now()
     const animate = (now: number) => {
       frameId = window.requestAnimationFrame(animate)
-      const dt = Math.min(Math.max((now - lastTime) / 1000, 0), MAX_FRAME_DELTA_SEC)
+      const dt = Math.min(MAX_DELTA_SECONDS, Math.max(0, (now - lastTime) / 1000))
       lastTime = now
       if (contextLost) return
 
-      const speed = hasSpotlightRef.current
-        ? SPOTLIGHT_ROTATION_RAD_PER_SEC
-        : IDLE_ROTATION_RAD_PER_SEC
+      const speed = hasSpotlightRef.current ? SPOTLIGHT_RAD_PER_SEC : NORMAL_RAD_PER_SEC
       group.rotation.y += speed * dt
-      group.rotation.x = Math.sin(now * 0.0005) * 0.12
+      group.rotation.x = Math.sin(now * 0.00045) * 0.11
       renderer.render(scene, camera)
     }
     frameId = window.requestAnimationFrame(animate)
 
     const handleResize = () => {
+      if (!container) return
       const w = container.clientWidth || window.innerWidth
       const h = container.clientHeight || window.innerHeight
       camera.aspect = w / h
@@ -144,17 +262,15 @@ export function Sphere3dCanvas({ participants, spotlightWinners }: Sphere3dCanva
     return () => {
       window.cancelAnimationFrame(frameId)
       window.removeEventListener('resize', handleResize)
-      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost)
-      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored)
-
-      cacheRef.current.forEach((entry) => {
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost, false)
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored, false)
+      cache.forEach((entry) => {
         group.remove(entry.sprite)
-        entry.texture.dispose()
-        entry.material.dispose()
+        disposeSpriteEntry(entry)
       })
-      cacheRef.current.clear()
+      cache.clear()
       groupRef.current = null
-
+      cameraRef.current = null
       renderer.dispose()
       renderer.forceContextLoss()
       if (renderer.domElement.parentNode === container) {
@@ -163,67 +279,141 @@ export function Sphere3dCanvas({ participants, spotlightWinners }: Sphere3dCanva
     }
   }, [])
 
-  // NOTE: 仅增量复用与更新 Sprite 槽位并重排斐波那契球面坐标，不重建 WebGLRenderer
+  // NOTE: 增量复用/更新 Sprite 与纹理缓存，星球持续平滑旋转不重置角度
   useEffect(() => {
     const group = groupRef.current
     if (!group || webglFailed) return
 
     const cache = cacheRef.current
-    const targetSlots =
+    const items =
       visibleSlice.length > 0
         ? visibleSlice.map((person) => ({
-            key: String(person.id),
+            key: `p-${person.id}`,
             label: person.display_name,
             subLabel: `${person.lucky_number} · ${person.group_name}`,
+            boosted: person.weight_bonus > 1,
           }))
-        : [{ key: '__placeholder__', label: '虚位以待', subLabel: '扫码加入奖池' }]
+        : [
+            {
+              key: 'placeholder-empty',
+              label: '虚位以待',
+              subLabel: '扫码加入盛典奖池',
+              boosted: false,
+            },
+          ]
 
-    const activeKeys = new Set(targetSlots.map((slot) => slot.key))
+    const nextKeys = new Set(items.map((item) => item.key))
     cache.forEach((entry, key) => {
-      if (!activeKeys.has(key)) {
+      if (!nextKeys.has(key)) {
         group.remove(entry.sprite)
-        entry.texture.dispose()
-        entry.material.dispose()
+        disposeSpriteEntry(entry)
         cache.delete(key)
       }
     })
 
-    const count = targetSlots.length
+    const count = items.length
+    const radius = 186
     for (let i = 0; i < count; i += 1) {
-      const slot = targetSlots[i]
-      const signature = `${slot.label}|${slot.subLabel}`
-      let entry = cache.get(slot.key)
+      const item = items[i]
+      const signature = `${item.label}|${item.subLabel}|${item.boosted ? '2' : '1'}`
+      let entry = cache.get(item.key)
 
       if (!entry) {
-        const texture = buildBadgeTexture(slot.label, slot.subLabel)
+        const texture = buildBadgeTexture(item.label, item.subLabel, item.boosted)
         const material = new THREE.SpriteMaterial({ map: texture })
         const sprite = new THREE.Sprite(material)
-        sprite.scale.set(44, 20, 1)
+        sprite.scale.set(48, 20, 1)
         group.add(sprite)
         entry = { signature, texture, material, sprite }
-        cache.set(slot.key, entry)
+        cache.set(item.key, entry)
       } else if (entry.signature !== signature) {
-        const nextTexture = buildBadgeTexture(slot.label, slot.subLabel)
-        entry.texture.dispose()
-        entry.texture = nextTexture
+        const nextTexture = buildBadgeTexture(item.label, item.subLabel, item.boosted)
         entry.material.map = nextTexture
         entry.material.needsUpdate = true
+        entry.texture.dispose()
+        entry.texture = nextTexture
         entry.signature = signature
       }
 
-      // NOTE: 斐波那契球面均匀分布算法
       const phi = Math.acos(1 - (2 * (i + 0.5)) / count)
       const theta = Math.PI * (1 + Math.sqrt(5)) * i
       entry.sprite.position.set(
-        SPHERE_RADIUS * Math.sin(phi) * Math.cos(theta),
-        SPHERE_RADIUS * Math.sin(phi) * Math.sin(theta),
-        SPHERE_RADIUS * Math.cos(phi),
+        radius * Math.sin(phi) * Math.cos(theta),
+        radius * Math.sin(phi) * Math.sin(theta),
+        radius * Math.cos(phi),
       )
     }
   }, [visibleSlice, webglFailed])
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: 'calc(100vh - 84px)' }}>
+    <div style={{ position: 'relative', width: '100%', height: 'calc(100vh - 82px)' }}>
+      {/* Stitch 变体 B 玫瑰香槟双轨星环与球心柔光 */}
+      <div
+        className="sphere-core-glow"
+        style={{
+          position: 'absolute',
+          left: '50%',
+          top: '48%',
+          transform: 'translate(-50%, -50%)',
+          width: 340,
+          height: 340,
+          borderRadius: '50%',
+          border: '1px solid rgba(243, 198, 182, 0.2)',
+          pointerEvents: 'none',
+        }}
+      />
+      <svg
+        viewBox="0 0 880 460"
+        fill="none"
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          left: '50%',
+          top: '48%',
+          transform: 'translate(-50%, -50%)',
+          width: 'min(92vw, 940px)',
+          height: 'auto',
+          pointerEvents: 'none',
+          opacity: 0.78,
+        }}
+      >
+        <defs>
+          <linearGradient id="roseOrbit1" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#F3C6B6" stopOpacity="0.72" />
+            <stop offset="50%" stopColor="#D99B88" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="#F5D0A9" stopOpacity="0.58" />
+          </linearGradient>
+          <linearGradient id="roseOrbit2" x1="100%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#F5D0A9" stopOpacity="0.52" />
+            <stop offset="50%" stopColor="#D99B88" stopOpacity="0.08" />
+            <stop offset="100%" stopColor="#F3C6B6" stopOpacity="0.48" />
+          </linearGradient>
+        </defs>
+        <ellipse
+          cx="440"
+          cy="230"
+          rx="348"
+          ry="126"
+          transform="rotate(-14 440 230)"
+          stroke="url(#roseOrbit1)"
+          strokeWidth="1.25"
+        />
+        <ellipse
+          cx="440"
+          cy="230"
+          rx="314"
+          ry="112"
+          transform="rotate(18 440 230)"
+          stroke="url(#roseOrbit2)"
+          strokeWidth="1"
+          strokeDasharray="6 6"
+        />
+        <circle cx="152" cy="148" r="3" fill="#F3C6B6" fillOpacity="0.85" />
+        <circle cx="742" cy="296" r="3.5" fill="#F5D0A9" fillOpacity="0.85" />
+        <circle cx="668" cy="118" r="2" fill="#F5D0A9" fillOpacity="0.65" />
+        <circle cx="218" cy="340" r="2.5" fill="#F3C6B6" fillOpacity="0.65" />
+      </svg>
+
       {webglFailed ? (
         <div
           style={{
@@ -232,63 +422,143 @@ export function Sphere3dCanvas({ participants, spotlightWinners }: Sphere3dCanva
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            fontSize: 22,
-            color: 'var(--accent-gold)',
-            padding: 32,
-            textAlign: 'center',
+            color: 'var(--on-surface-variant)',
+            fontSize: 18,
           }}
         >
-          当前设备暂不支持 WebGL 3D 渲染，请点击右上角「切换 3D星球 / 大转盘」使用 2D 幸运大转盘
+          当前环境暂不支持 WebGL 3D 渲染，请点击底部切换至「幸运大转盘」模式。
         </div>
       ) : (
-        <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
+        <div ref={mountRef} style={{ position: 'relative', zIndex: 2, width: '100%', height: '100%' }} />
       )}
+
+      {/* 电影级丝绒中奖仪式浮层 */}
       {spotlightWinners.length > 0 && (
         <div
+          ref={overlayRef}
           style={{
             position: 'absolute',
             inset: 0,
+            zIndex: 24,
             display: 'flex',
+            flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            background: 'rgba(11, 16, 32, 0.72)',
+            background:
+              'radial-gradient(circle at 50% 42%, rgba(59, 25, 33, 0.86) 0%, rgba(20, 7, 11, 0.95) 72%)',
+            backdropFilter: 'blur(14px)',
             padding: 32,
           }}
         >
+          <canvas
+            ref={confettiRef}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              pointerEvents: 'none',
+            }}
+          />
+
+          <div
+            className="mono"
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              fontSize: 12,
+              letterSpacing: 4,
+              color: 'var(--primary)',
+              marginBottom: 8,
+            }}
+          >
+            CONGRATULATIONS · SYSTEM RANDOM VERIFIED
+          </div>
+          <h2
+            className="champagne-text"
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              fontSize: 38,
+              fontWeight: 800,
+              letterSpacing: 2,
+              marginBottom: 28,
+            }}
+          >
+            {spotlightWinners[0]?.prize_name}
+            {spotlightWinners[0]?.reward_desc ? ` · ${spotlightWinners[0].reward_desc}` : ''}
+          </h2>
+
           <div
             style={{
+              position: 'relative',
+              zIndex: 2,
               display: 'flex',
               flexWrap: 'wrap',
-              gap: 20,
+              gap: 22,
               justifyContent: 'center',
-              maxWidth: 1100,
+              maxWidth: 1120,
+              marginBottom: 28,
             }}
           >
             {spotlightWinners.map((win) => (
               <div
                 key={win.win_record_id}
-                className="breathing-badge"
+                className="winner-plaque-card velvet-rim-card"
                 style={{
-                  minWidth: 260,
-                  padding: '24px 30px',
+                  minWidth: 268,
+                  padding: '28px 30px',
                   borderRadius: 20,
-                  background: 'linear-gradient(145deg, #422006, #1e2846)',
-                  border: '3px solid var(--accent-gold)',
                   textAlign: 'center',
+                  borderColor: 'rgba(243, 198, 182, 0.62)',
                 }}
               >
-                <div style={{ color: 'var(--accent-gold)', fontSize: 18, fontWeight: 700 }}>
-                  {win.prize_name} · {win.reward_desc}
+                <div
+                  className="mono"
+                  style={{
+                    display: 'inline-block',
+                    padding: '3px 12px',
+                    borderRadius: 999,
+                    background: 'var(--secondary-container)',
+                    color: 'var(--on-secondary-container)',
+                    fontSize: 12,
+                    marginBottom: 12,
+                  }}
+                >
+                  {win.lucky_number}
                 </div>
-                <div style={{ fontSize: 38, fontWeight: 900, margin: '10px 0' }}>
+                <div style={{ fontSize: 36, fontWeight: 800, marginBottom: 8, letterSpacing: 1 }}>
                   {win.display_name}
                 </div>
-                <div style={{ fontSize: 16, color: 'var(--text-muted)' }}>
-                  {win.lucky_number} | {win.group_name} {win.masked_identifier}
+                <div style={{ fontSize: 14, color: 'var(--on-surface-variant)' }}>
+                  {win.group_name} {win.masked_identifier ? `· ${win.masked_identifier}` : ''}
                 </div>
               </div>
             ))}
           </div>
+
+          <div
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              fontSize: 13,
+              color: 'var(--on-surface-variant)',
+              marginBottom: 18,
+            }}
+          >
+            已向中奖者手机端实时单播 6 位动态防伪核销码（大屏自动脱敏防代领）
+          </div>
+
+          {onDismissSpotlight && (
+            <button
+              type="button"
+              onClick={onDismissSpotlight}
+              className="btn btn-secondary"
+              style={{ position: 'relative', zIndex: 2, borderRadius: 999, padding: '10px 26px' }}
+            >
+              返回星河主舞台
+            </button>
+          )}
         </div>
       )}
     </div>

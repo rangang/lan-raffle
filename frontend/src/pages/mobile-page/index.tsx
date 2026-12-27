@@ -18,7 +18,7 @@ const INITIAL_SYNC_FRAME: CompactMobileSyncFrame = {
 }
 
 /**
- * 局域网手机端 H5 顶层视图（与 Three.js 完全物理分包隔离）
+ * 局域网手机端 H5 顶层视图（绛红丝绒视觉，严格与 Three.js / GSAP 物理分包隔离）
  * @returns 手机端交互页面
  */
 export default function MobilePage() {
@@ -27,7 +27,6 @@ export default function MobilePage() {
   const [syncFrame, setSyncFrame] = useState<CompactMobileSyncFrame>(INITIAL_SYNC_FRAME)
   const [bagNotice, setBagNotice] = useState<string>('')
 
-  // NOTE: 当游戏状态切离弹幕福袋雨时清空上一轮的抢福袋结果提示
   useEffect(() => {
     if (syncFrame.g !== 'barrage_lucky_bag') {
       setBagNotice('')
@@ -57,19 +56,26 @@ export default function MobilePage() {
   })
 
   if (loading) {
-    return <div style={{ padding: 32, textAlign: 'center' }}>正在连接现场主机...</div>
+    return (
+      <div className="stage-spotlight" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+        <span style={{ color: 'var(--on-surface-variant)' }}>正在连接现场主机...</span>
+      </div>
+    )
   }
 
   if (!sessionState || !sessionState.joined || !sessionState.participant) {
     return (
-      <>
+      <div>
         {errorMsg && (
           <div
             style={{
-              maxWidth: 420,
-              margin: '16px auto 0',
-              padding: '0 16px',
-              color: 'var(--accent-red)',
+              maxWidth: 400,
+              margin: '12px auto 0',
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: 'rgba(244, 63, 94, 0.14)',
+              border: '1px solid rgba(244, 63, 94, 0.4)',
+              color: '#fda4af',
               fontSize: 13,
               textAlign: 'center',
             }}
@@ -78,89 +84,99 @@ export default function MobilePage() {
           </div>
         )}
         <JoinApplyForm
-          sessionTitle={sessionState?.session_title || '现场互动抽奖'}
+          sessionTitle={sessionState?.session_title || '2026 星河盛典'}
           allowJoin={sessionState?.allow_join ?? true}
           requirePin={sessionState?.require_pin ?? false}
           onSubmit={submitJoinApplication}
         />
-      </>
+      </div>
     )
   }
 
   const person = sessionState.participant
 
   return (
-    <div style={{ maxWidth: 460, margin: '0 auto', padding: 16 }}>
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '12px 16px',
-          background: 'var(--bg-panel)',
-          borderRadius: 12,
-          marginBottom: 14,
-        }}
-      >
-        <div>
-          <div style={{ fontWeight: 700 }}>
-            {person.display_name}{' '}
-            <span style={{ color: 'var(--accent-gold)' }}>{person.lucky_number}</span>
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {person.group_name} · 抽奖权重 x{person.weight_bonus}
-          </div>
-        </div>
-        <span
+    <div className="stage-spotlight" style={{ minHeight: '100vh' }}>
+      <div style={{ maxWidth: 430, margin: '0 auto', padding: '14px 16px 28px' }}>
+        {/* 顶部紧凑身份状态栏 */}
+        <header
+          className="velvet-surface"
           style={{
-            fontSize: 12,
-            padding: '4px 10px',
-            borderRadius: 999,
-            background: connected ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)',
-            color: connected ? 'var(--accent-green)' : 'var(--accent-red)',
-          }}
-        >
-          {connected ? '实时在线' : '重连中(资格已保留)'}
-        </span>
-      </header>
-
-      {errorMsg && (
-        <div style={{ color: 'var(--accent-red)', marginBottom: 12, fontSize: 13 }}>{errorMsg}</div>
-      )}
-
-      <WinTicketModal tickets={sessionState.tickets} />
-
-      {person.review_status === 'pending' ? (
-        <div
-          style={{
-            padding: 24,
-            background: 'var(--bg-panel)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '10px 14px',
             borderRadius: 14,
-            textAlign: 'center',
+            marginBottom: 16,
           }}
         >
-          您的入池申请已提交，正在等待主持人或店员审核确认，审核通过后将自动切入抽奖池。
-        </div>
-      ) : person.review_status === 'rejected' ? (
-        <div
-          style={{
-            padding: 24,
-            background: 'var(--bg-panel)',
-            borderRadius: 14,
-            textAlign: 'center',
-            color: 'var(--accent-red)',
-          }}
-        >
-          抱歉，您的入池申请未通过现场核验。
-        </div>
-      ) : (
-        <MobileGamePad
-          camp={person.camp}
-          syncFrame={syncFrame}
-          bagNotice={bagNotice}
-          onSendWs={sendJson}
-        />
-      )}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>
+              {person.display_name}{' '}
+              <span className="mono" style={{ color: 'var(--primary)', fontSize: 12, marginLeft: 4 }}>
+                {person.lucky_number}
+              </span>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>
+              {person.group_name} · 抽奖权重 ×{person.weight_bonus}
+            </div>
+          </div>
+          <span
+            className="pill-badge"
+            style={{
+              padding: '3px 10px',
+              fontSize: 11,
+              color: connected ? 'var(--success)' : 'var(--danger)',
+              borderColor: connected ? 'rgba(74, 222, 128, 0.35)' : 'rgba(244, 63, 94, 0.35)',
+            }}
+          >
+            <span
+              className="live-dot"
+              style={{
+                width: 6,
+                height: 6,
+                background: connected ? 'var(--success)' : 'var(--danger)',
+                boxShadow: connected ? '0 0 8px var(--success)' : 'none',
+              }}
+            />
+            {connected ? '实时在线' : '重连中'}
+          </span>
+        </header>
+
+        {errorMsg && (
+          <div style={{ color: 'var(--danger)', marginBottom: 12, fontSize: 13 }}>{errorMsg}</div>
+        )}
+
+        <WinTicketModal tickets={sessionState.tickets} />
+
+        {person.review_status === 'pending' ? (
+          <div
+            className="velvet-rim-card"
+            style={{ padding: 24, borderRadius: 16, textAlign: 'center', lineHeight: 1.6 }}
+          >
+            您的入池申请已提交，正在等待主持人或店员审核确认，审核通过后将自动切入抽奖池。
+          </div>
+        ) : person.review_status === 'rejected' ? (
+          <div
+            className="velvet-surface"
+            style={{
+              padding: 24,
+              borderRadius: 16,
+              textAlign: 'center',
+              color: 'var(--danger)',
+            }}
+          >
+            抱歉，您的入池申请未通过现场核验。
+          </div>
+        ) : (
+          <MobileGamePad
+            camp={person.camp}
+            syncFrame={syncFrame}
+            bagNotice={bagNotice}
+            onSendWs={sendJson}
+          />
+        )}
+      </div>
     </div>
   )
 }

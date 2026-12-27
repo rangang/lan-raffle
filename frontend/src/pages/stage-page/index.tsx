@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { LanIcon, SparkIcon, TrophyIcon, UsersIcon } from '../../components/icons'
 import { useGameThrottleRender } from '../../hooks/use-game-throttle-render'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
 import { requestJson } from '../../services/api-client'
@@ -42,20 +43,22 @@ interface StageInitResponse {
 }
 
 /**
- * 扩展屏 HDMI / LED 巨幕投影主页面（仅在此路由按需加载 Three.js 引擎）
+ * 扩展屏 HDMI / LED 巨幕投影主页面（采用 Stitch 变体 B 绛红丝绒·摩登晚宴视觉体系，仅在此路由按需加载 Three.js 与 GSAP）
  * @returns 大屏完整视图
  */
 export default function StagePage() {
-  const [title, setTitle] = useState<string>('盛典现场互动大屏')
+  const [title, setTitle] = useState<string>('2026 星河盛典 · 现场互动抽奖')
   const [joinUrl, setJoinUrl] = useState<string>('')
   const [allowJoin, setAllowJoin] = useState<boolean>(true)
   const [participants, setParticipants] = useState<ParticipantPublic[]>([])
+  const [prizes, setPrizes] = useState<PrizeTierItem[]>([])
   const [visualTheme, setVisualTheme] = useState<VisualTheme>('sphere_3d')
   const [spotlightWinners, setSpotlightWinners] = useState<WinnerPublic[]>([])
   const { renderedState: gameState, scheduleUpdate: scheduleGameUpdate } =
     useGameThrottleRender<StageGameState>(EMPTY_GAME)
-  // NOTE: 使用 Ref 持有最新游戏状态，避免 handleStageWs 依赖 gameState 导致高频重创回调，并防止同帧多条弹幕互相覆盖
+
   const gameStateRef = useRef<StageGameState>(EMPTY_GAME)
+  const hasConnectedOnceRef = useRef<boolean>(false)
 
   const updateGameState = useCallback(
     (nextState: StageGameState) => {
@@ -72,13 +75,13 @@ export default function StagePage() {
       setJoinUrl(data.join_url)
       setAllowJoin(data.allow_join)
       setParticipants(data.participants)
+      setPrizes(data.prizes)
       if (data.prizes[0]) {
         setVisualTheme(data.prizes[0].visual_theme)
       }
       updateGameState(data.game)
-    } catch (error) {
-      // NOTE: 避免网络闪断引发未捕获 Promise Rejection，待 WebSocket 重连后自动重新拉取
-      console.error('Failed to initialize stage state:', error)
+    } catch {
+      // NOTE: 局域网瞬时抖动时忽略单次拉取异常，待 WebSocket 重连后自动重新同步
     }
   }, [updateGameState])
 
@@ -103,10 +106,9 @@ export default function StagePage() {
       } else if (payload.type === 'new_barrage' && payload.barrage) {
         const item = payload.barrage as BarrageItem
         const current = gameStateRef.current
-        const existingBarrages = current.recent_barrages ?? []
         updateGameState({
           ...current,
-          recent_barrages: [...existingBarrages.slice(-14), item],
+          recent_barrages: [...(current.recent_barrages ?? []).slice(-14), item],
         })
       }
     },
@@ -117,50 +119,182 @@ export default function StagePage() {
 
   useEffect(() => {
     if (connected) {
-      void fetchStageInit()
+      if (hasConnectedOnceRef.current) {
+        void fetchStageInit()
+      }
+      hasConnectedOnceRef.current = true
     }
   }, [connected, fetchStageInit])
 
+  const activePrize = useMemo(
+    () => prizes.find((p) => p.drawn_count < p.total_quota) ?? prizes[0] ?? null,
+    [prizes],
+  )
+  const onlineCount = useMemo(
+    () => participants.filter((p) => p.is_online).length,
+    [participants],
+  )
+
   return (
-    <div style={{ minHeight: '100vh', overflow: 'hidden', position: 'relative' }}>
+    <div className="stage-spotlight" style={{ minHeight: '100vh', overflow: 'hidden', position: 'relative' }}>
+      {/* 顶栏 HUD（还原 Stitch Variant B 结构） */}
       <header
         style={{
-          height: 84,
+          height: 82,
           padding: '0 36px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          borderBottom: '1px solid var(--border-subtle)',
-          background: 'rgba(11, 16, 32, 0.85)',
+          borderBottom: '1px solid rgba(74, 35, 45, 0.65)',
+          background: 'linear-gradient(180deg, rgba(20, 7, 11, 0.9) 0%, rgba(20, 7, 11, 0.35) 100%)',
+          position: 'relative',
+          zIndex: 20,
         }}
       >
-        <h1 style={{ fontSize: 30, color: 'var(--accent-gold)' }}>{title}</h1>
-        <div style={{ display: 'flex', gap: 12 }}>
-          <button
-            type="button"
-            onClick={() => setSpotlightWinners([])}
-            style={{ padding: '8px 14px', background: 'var(--bg-card)', color: '#fff' }}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: '50%',
+              background: 'var(--secondary-container)',
+              border: '1px solid rgba(243, 198, 182, 0.45)',
+              display: 'grid',
+              placeItems: 'center',
+              color: 'var(--primary)',
+            }}
           >
-            收起开奖特写
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setVisualTheme((prev) => (prev === 'sphere_3d' ? 'lucky_wheel' : 'sphere_3d'))
-            }
-            style={{ padding: '8px 14px', background: 'var(--bg-card)', color: '#fff' }}
+            <SparkIcon size={20} />
+          </div>
+          <div>
+            <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: 1 }}>{title}</h1>
+            <div className="mono" style={{ fontSize: 11, color: 'var(--on-surface-variant)', letterSpacing: 1.5 }}>
+              GALA LAN INTERACTIVE RAFFLE SYSTEM · STAGE LED
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div className="pill-badge tnum" style={{ padding: '7px 16px' }}>
+            <UsersIcon size={15} />
+            <span>已入池</span>
+            <strong className="mono" style={{ color: 'var(--on-surface)', fontSize: 15 }}>
+              {participants.length} 人
+            </strong>
+          </div>
+          <div
+            className="pill-badge tnum"
+            style={{ padding: '7px 16px', borderColor: 'rgba(74, 222, 128, 0.32)' }}
           >
-            切换 3D星球 / 大转盘
-          </button>
+            <span className="live-dot" />
+            <span>实时在线</span>
+            <strong className="mono" style={{ color: 'var(--success)', fontSize: 15 }}>
+              {onlineCount} 人
+            </strong>
+          </div>
         </div>
       </header>
 
+      {/* 当前抽取奖项皇冠徽章 */}
+      {gameState.active_game === 'idle' && activePrize && spotlightWinners.length === 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 98,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 18,
+          }}
+        >
+          <div
+            className="velvet-rim-card"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '8px 22px',
+              borderRadius: 999,
+            }}
+          >
+            <span style={{ color: 'var(--primary)', display: 'inline-flex' }}>
+              <TrophyIcon size={17} />
+            </span>
+            <span style={{ fontSize: 13, color: 'var(--primary)', fontWeight: 600 }}>当前抽取</span>
+            <span style={{ width: 1, height: 14, background: 'var(--outline-variant)' }} />
+            <span style={{ fontSize: 16, fontWeight: 700 }}>
+              {activePrize.name}
+              {activePrize.reward_desc ? ` · ${activePrize.reward_desc}` : ''} ({activePrize.drawn_count}/
+              {activePrize.total_quota})
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* 中央主舞台 */}
       {gameState.active_game !== 'idle' ? (
         <StageGameArena game={gameState} />
       ) : visualTheme === 'lucky_wheel' ? (
         <LuckyWheelCanvas participants={participants} spotlightWinners={spotlightWinners} />
       ) : (
-        <Sphere3dCanvas participants={participants} spotlightWinners={spotlightWinners} />
+        <Sphere3dCanvas
+          participants={participants}
+          spotlightWinners={spotlightWinners}
+          onDismissSpotlight={() => setSpotlightWinners([])}
+        />
+      )}
+
+      {/* 左下角局域网同步遥测 + 中央底部悬浮控制条 */}
+      <div
+        className="pill-badge mono"
+        style={{ position: 'fixed', left: 28, bottom: 24, zIndex: 20, padding: '7px 14px' }}
+      >
+        <LanIcon size={14} />
+        <span>{connected ? 'LAN SYNC · LIVE' : 'LAN SYNC · RECONNECTING'}</span>
+      </div>
+
+      {gameState.active_game === 'idle' && (
+        <div
+          className="velvet-surface"
+          style={{
+            position: 'fixed',
+            bottom: 24,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 20,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: 6,
+            borderRadius: 999,
+          }}
+        >
+          <button
+            type="button"
+            className={`btn ${visualTheme === 'sphere_3d' ? 'btn-primary' : 'btn-ghost'}`}
+            style={{ borderRadius: 999, padding: '7px 18px' }}
+            onClick={() => setVisualTheme('sphere_3d')}
+          >
+            3D 星河球体
+          </button>
+          <button
+            type="button"
+            className={`btn ${visualTheme === 'lucky_wheel' ? 'btn-primary' : 'btn-ghost'}`}
+            style={{ borderRadius: 999, padding: '7px 18px' }}
+            onClick={() => setVisualTheme('lucky_wheel')}
+          >
+            幸运大转盘
+          </button>
+          {spotlightWinners.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ borderRadius: 999, padding: '7px 16px' }}
+              onClick={() => setSpotlightWinners([])}
+            >
+              收起中奖特写
+            </button>
+          )}
+        </div>
       )}
 
       <QrJoinOverlay

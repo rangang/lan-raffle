@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { BoltIcon, ShieldCheckIcon, SparkIcon, TrophyIcon, UsersIcon } from '../../components/icons'
 import { useDualScreen } from '../../hooks/use-dual-screen'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
 import { ApiError, requestJson } from '../../services/api-client'
@@ -8,12 +9,15 @@ import { NetworkHealthBanner } from './network-health-banner'
 import { RaffleControlPanel } from './raffle-control-panel'
 import { RosterManagerPanel } from './roster-manager-panel'
 
+type ConsoleTab = 'raffle' | 'roster' | 'games' | 'safety'
+
 /**
- * 主屏幕导播控制台顶层页面（通过本机回环 + HttpOnly Cookie 安全鉴权）
+ * 主屏幕三栏演播厅导播控制台（绛红丝绒视觉 + 本机回环 HttpOnly Cookie 安全鉴权）
  * @returns 导播控制台视图
  */
 export default function ConsolePage() {
   const [dashboard, setDashboard] = useState<AdminDashboardPayload | null>(null)
+  const [activeTab, setActiveTab] = useState<ConsoleTab>('raffle')
   const [needsAuth, setNeedsAuth] = useState<boolean>(false)
   const [devBootstrapToken, setDevBootstrapToken] = useState<string>('')
   const [authError, setAuthError] = useState<string>('')
@@ -22,7 +26,6 @@ export default function ConsolePage() {
   const { launchStageScreen } = useDualScreen()
 
   const loadDashboard = useCallback(async () => {
-    // NOTE: 通过递增请求序号丢弃并发乱序到达的旧响应，避免旧数据覆盖最新看板状态
     const seq = ++requestSeqRef.current
     try {
       const data = await requestJson<AdminDashboardPayload>('/api/v1/admin/dashboard')
@@ -36,7 +39,7 @@ export default function ConsolePage() {
         setNeedsAuth(true)
         return
       }
-      setBannerError(err instanceof Error ? err.message : '加载导播看板失败，请检查后端连接')
+      setBannerError(err instanceof Error ? err.message : '拉取控制台看板失败，请稍后重试')
     }
   }, [])
 
@@ -52,7 +55,7 @@ export default function ConsolePage() {
             headers: { 'X-Bootstrap-Token': token },
           })
         } catch {
-          // NOTE: 若握手异常则交由下方 loadDashboard 进入手动输入兜底
+          // NOTE: 若握手异常则交由 loadDashboard 进入手动输入兜底
         }
       }
       await loadDashboard()
@@ -100,7 +103,7 @@ export default function ConsolePage() {
       })
       await loadDashboard()
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : '切换局域网网卡失败')
+      setBannerError(err instanceof Error ? err.message : '切换网卡失败')
     }
   }
 
@@ -109,80 +112,72 @@ export default function ConsolePage() {
     try {
       await launchStageScreen()
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : '投放扩展屏大屏失败')
+      setBannerError(err instanceof Error ? err.message : '投放副屏大屏失败')
     }
   }
 
+  const stats = useMemo(() => {
+    if (!dashboard) return { approved: 0, pending: 0, redeemed: 0 }
+    return {
+      approved: dashboard.roster.filter((p) => p.review_status === 'approved').length,
+      pending: dashboard.roster.filter((p) => p.review_status === 'pending').length,
+      redeemed: dashboard.winners.filter((w) => w.status === 'redeemed').length,
+    }
+  }, [dashboard])
+
   if (needsAuth) {
     return (
-      <div
-        style={{
-          maxWidth: 420,
-          margin: '80px auto',
-          background: 'var(--bg-panel)',
-          padding: 24,
-          borderRadius: 14,
-        }}
-      >
-        <h2 style={{ marginBottom: 10 }}>本机导播控制台安全握手</h2>
-        <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 16 }}>
-          当前处于浏览器开发模式，请输入后端启动环境变量 HOST_ADMIN_TOKEN 换取 HttpOnly 会话：
-        </p>
-        <input
-          type="password"
-          style={{ width: '100%', marginBottom: 12 }}
-          value={devBootstrapToken}
-          onChange={(e) => setDevBootstrapToken(e.target.value)}
-          placeholder="HOST_ADMIN_TOKEN"
-        />
-        {authError && (
-          <div style={{ color: 'var(--accent-red)', fontSize: 13, marginBottom: 10 }}>
-            {authError}
+      <div className="stage-spotlight" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 20 }}>
+        <div className="velvet-rim-card" style={{ width: '100%', maxWidth: 420, padding: 28, borderRadius: 20 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <span style={{ color: 'var(--primary)' }}><SparkIcon size={20} /></span>
+            <h2 className="champagne-text" style={{ fontSize: 20, fontWeight: 800 }}>本机导播控制台安全握手</h2>
           </div>
-        )}
-        <button
-          type="button"
-          onClick={() => void handleManualBootstrap()}
-          style={{
-            width: '100%',
-            padding: '12px 0',
-            background: 'var(--accent-gold)',
-            color: '#111827',
-          }}
-        >
-          验证本机导播权限
-        </button>
+          <p style={{ fontSize: 13, color: 'var(--on-surface-variant)', marginBottom: 16 }}>
+            请输入后端启动环境变量 <code className="mono">HOST_ADMIN_TOKEN</code> 换取 HttpOnly 会话：
+          </p>
+          <input
+            type="password"
+            style={{ width: '100%', height: 42, marginBottom: 12 }}
+            value={devBootstrapToken}
+            onChange={(e) => setDevBootstrapToken(e.target.value)}
+            placeholder="HOST_ADMIN_TOKEN"
+          />
+          {authError && <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 10 }}>{authError}</div>}
+          <button
+            type="button"
+            onClick={() => void handleManualBootstrap()}
+            className="btn btn-primary"
+            style={{ width: '100%', height: 44, fontSize: 14 }}
+          >
+            验证本机导播权限
+          </button>
+        </div>
       </div>
     )
   }
 
   if (!dashboard) {
     return (
-      <div style={{ padding: 32 }}>
-        <div>正在加载导播控制台...</div>
-        {bannerError && (
-          <div style={{ color: 'var(--accent-red)', fontSize: 13, marginTop: 10 }}>
-            {bannerError}
-            <button
-              type="button"
-              onClick={() => void loadDashboard()}
-              style={{
-                marginLeft: 12,
-                padding: '4px 10px',
-                background: 'var(--bg-card)',
-                color: '#fff',
-              }}
-            >
-              重试
-            </button>
-          </div>
-        )}
+      <div className="stage-spotlight" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+        <div style={{ textAlign: 'center' }}>
+          {bannerError ? (
+            <>
+              <div style={{ color: 'var(--danger)', marginBottom: 12 }}>{bannerError}</div>
+              <button type="button" onClick={() => void loadDashboard()} className="btn btn-primary">
+                重新连接控制台
+              </button>
+            </>
+          ) : (
+            <span style={{ color: 'var(--on-surface-variant)' }}>正在加载演播导播控制台...</span>
+          )}
+        </div>
       </div>
     )
   }
 
   return (
-    <div style={{ maxWidth: 1360, margin: '0 auto', padding: 18 }}>
+    <div style={{ minHeight: '100vh', background: 'var(--surface)' }}>
       <NetworkHealthBanner
         network={dashboard.network}
         onlineCount={dashboard.online_count}
@@ -191,27 +186,255 @@ export default function ConsolePage() {
       />
 
       {bannerError && (
-        <div style={{ color: 'var(--accent-red)', fontSize: 13, marginBottom: 12 }}>
+        <div
+          style={{
+            padding: '10px 20px',
+            background: 'rgba(244, 63, 94, 0.14)',
+            borderBottom: '1px solid rgba(244, 63, 94, 0.4)',
+            color: '#fda4af',
+            fontSize: 13,
+          }}
+        >
           {bannerError}
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-        <RosterManagerPanel
-          session={dashboard.session}
-          roster={dashboard.roster}
-          onRefresh={loadDashboard}
-        />
-        <RaffleControlPanel
-          prizes={dashboard.prizes}
-          winners={dashboard.winners}
-          survivorIds={dashboard.game.survivor_ids}
-          snapshots={dashboard.snapshots}
-          onRefresh={loadDashboard}
-        />
-      </div>
+      <div className="console-layout-grid">
+        {/* 左栏：模块导航 */}
+        <aside
+          style={{
+            padding: '16px 12px',
+            borderRight: '1px solid var(--outline-variant)',
+            background: 'var(--surface-low)',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+          }}
+        >
+          <nav style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ fontSize: 11, color: 'var(--on-surface-variant)', padding: '4px 10px 8px' }}>
+              演播控场模块
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('raffle')}
+              className={`btn ${activeTab === 'raffle' ? 'btn-secondary' : 'btn-ghost'}`}
+              style={{ justifyContent: 'space-between', width: '100%' }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <TrophyIcon size={15} /> 奖项与开奖
+              </span>
+              <span className="mono" style={{ fontSize: 11 }}>{dashboard.prizes.length}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('roster')}
+              className={`btn ${activeTab === 'roster' ? 'btn-secondary' : 'btn-ghost'}`}
+              style={{ justifyContent: 'space-between', width: '100%' }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <UsersIcon size={15} /> 双池名单与审核
+              </span>
+              {stats.pending > 0 && (
+                <span
+                  className="mono"
+                  style={{
+                    fontSize: 11,
+                    padding: '1px 7px',
+                    borderRadius: 999,
+                    background: 'rgba(245, 208, 169, 0.18)',
+                    color: 'var(--secondary)',
+                  }}
+                >
+                  {stats.pending}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('games')}
+              className={`btn ${activeTab === 'games' ? 'btn-secondary' : 'btn-ghost'}`}
+              style={{ justifyContent: 'space-between', width: '100%' }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <BoltIcon size={15} /> 互动游戏切场
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('safety')}
+              className={`btn ${activeTab === 'safety' ? 'btn-secondary' : 'btn-ghost'}`}
+              style={{ justifyContent: 'space-between', width: '100%' }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <ShieldCheckIcon size={15} /> 核销与断电快照
+              </span>
+            </button>
+          </nav>
 
-      <GameDirectorPanel game={dashboard.game} onRefresh={loadDashboard} />
+          <div
+            style={{
+              padding: '12px 10px',
+              borderTop: '1px solid var(--outline-variant)',
+              fontSize: 12,
+              color: 'var(--on-surface-variant)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <div style={{ color: 'var(--on-surface)', fontWeight: 600 }}>{dashboard.session.title}</div>
+            <div>入池模式：{dashboard.session.join_mode}</div>
+            <div>入场 PIN：<span className="mono">{dashboard.session.entry_pin_preview || '未设'}</span></div>
+          </div>
+        </aside>
+
+        {/* 中栏：KPI 指标条 + 当前主控面板 */}
+        <main style={{ padding: 20 }}>
+          <div
+            className="tnum"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, 1fr)',
+              gap: 12,
+              marginBottom: 20,
+            }}
+          >
+            <div className="velvet-surface" style={{ padding: '14px 16px', borderRadius: 12 }}>
+              <div style={{ fontSize: 11, color: 'var(--on-surface-variant)', marginBottom: 4 }}>已入池资格</div>
+              <div className="mono champagne-text" style={{ fontSize: 24, fontWeight: 800 }}>{stats.approved}</div>
+            </div>
+            <div className="velvet-surface" style={{ padding: '14px 16px', borderRadius: 12 }}>
+              <div style={{ fontSize: 11, color: 'var(--on-surface-variant)', marginBottom: 4 }}>实时 WS 在线</div>
+              <div className="mono" style={{ fontSize: 24, fontWeight: 800, color: 'var(--success)' }}>
+                {dashboard.online_count}
+              </div>
+            </div>
+            <div className="velvet-surface" style={{ padding: '14px 16px', borderRadius: 12 }}>
+              <div style={{ fontSize: 11, color: 'var(--on-surface-variant)', marginBottom: 4 }}>待人工审核</div>
+              <div className="mono" style={{ fontSize: 24, fontWeight: 800, color: 'var(--secondary)' }}>
+                {stats.pending}
+              </div>
+            </div>
+            <div className="velvet-surface" style={{ padding: '14px 16px', borderRadius: 12 }}>
+              <div style={{ fontSize: 11, color: 'var(--on-surface-variant)', marginBottom: 4 }}>中奖 / 已核销</div>
+              <div className="mono" style={{ fontSize: 24, fontWeight: 800 }}>
+                {dashboard.winners.length} / {stats.redeemed}
+              </div>
+            </div>
+          </div>
+
+          {activeTab === 'raffle' && (
+            <RaffleControlPanel
+              prizes={dashboard.prizes}
+              winners={dashboard.winners}
+              survivorIds={dashboard.game.survivor_ids}
+              snapshots={dashboard.snapshots}
+              mode="raffle"
+              onRefresh={loadDashboard}
+            />
+          )}
+          {activeTab === 'roster' && (
+            <RosterManagerPanel
+              session={dashboard.session}
+              roster={dashboard.roster}
+              onRefresh={loadDashboard}
+            />
+          )}
+          {activeTab === 'games' && (
+            <GameDirectorPanel game={dashboard.game} onRefresh={loadDashboard} />
+          )}
+          {activeTab === 'safety' && (
+            <RaffleControlPanel
+              prizes={dashboard.prizes}
+              winners={dashboard.winners}
+              survivorIds={dashboard.game.survivor_ids}
+              snapshots={dashboard.snapshots}
+              mode="safety"
+              onRefresh={loadDashboard}
+            />
+          )}
+        </main>
+
+        {/* 右栏：ON AIR 副屏状态监看 + 最新中奖动态 */}
+        <aside
+          style={{
+            padding: 16,
+            borderLeft: '1px solid var(--outline-variant)',
+            background: 'rgba(20, 7, 11, 0.55)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 16,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--on-surface-variant)' }}>
+            <span>PGM 副屏状态监看</span>
+            <span className="mono" style={{ color: 'var(--success)' }}>60 FPS</span>
+          </div>
+
+          <div
+            className="velvet-rim-card"
+            style={{
+              aspectRatio: '16 / 9',
+              borderRadius: 14,
+              padding: 14,
+              position: 'relative',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              textAlign: 'center',
+            }}
+          >
+            <span
+              className="mono"
+              style={{
+                position: 'absolute',
+                top: 10,
+                left: 10,
+                fontSize: 10,
+                padding: '2px 8px',
+                borderRadius: 4,
+                background: 'rgba(244, 63, 94, 0.2)',
+                border: '1px solid rgba(244, 63, 94, 0.45)',
+                color: '#fda4af',
+              }}
+            >
+              ON AIR
+            </span>
+            <div className="champagne-text" style={{ fontSize: 15, fontWeight: 700 }}>
+              {dashboard.game.active_game === 'idle'
+                ? '3D 绛红丝绒星河舞台'
+                : `互动中：${dashboard.game.active_game}`}
+            </div>
+            <div className="mono" style={{ fontSize: 11, color: 'var(--on-surface-variant)', marginTop: 4 }}>
+              扫码地址：{dashboard.network.selected_ip}
+            </div>
+          </div>
+
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--primary)' }}>
+            最新中奖记录（实时同步）
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto' }}>
+            {dashboard.winners.slice(0, 6).map((win) => (
+              <div
+                key={win.win_record_id}
+                className="velvet-surface"
+                style={{ padding: 10, borderRadius: 10, fontSize: 12 }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <strong>{win.display_name}</strong>
+                  <span className="mono" style={{ color: 'var(--secondary)' }}>{win.redemption_code}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--on-surface-variant)' }}>
+                  <span>{win.prize_name}</span>
+                  <span>{win.status}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </aside>
+      </div>
     </div>
   )
 }

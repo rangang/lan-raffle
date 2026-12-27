@@ -8,25 +8,27 @@ interface RaffleControlPanelProps {
   winners: WinnerAdmin[]
   survivorIds: number[]
   snapshots: string[]
+  mode?: 'raffle' | 'safety'
   onRefresh: () => Promise<void>
 }
 
 /**
- * 导播抽奖引擎控制、缺席作废即刻补抽、门店 6 位核销码验证与断电快照恢复面板
- * @param props 奖项进度、中奖记录、幸存者候选与快照列表
- * @returns 抽奖控场卡片
+ * 导播奖项开奖、缺席作废即刻补抽、门店 6 位核销码验证与断电快照秒级恢复面板
+ * @param props 奖项进度、中奖记录、幸存者候选、显示子模式与快照列表
+ * @returns 抽奖或核销快照控制面板
  */
 export function RaffleControlPanel({
   prizes,
   winners,
   survivorIds,
   snapshots,
+  mode = 'raffle',
   onRefresh,
 }: RaffleControlPanelProps) {
   const { drawing, createPrize, executeDraw, forfeitAndRedraw, redeemTicketCode } =
     useRaffleController(onRefresh)
-  const [prizeName, setPrizeName] = useState<string>('一等奖')
-  const [rewardDesc, setRewardDesc] = useState<string>('惊喜大奖')
+  const [prizeName, setPrizeName] = useState<string>('特等奖')
+  const [rewardDesc, setRewardDesc] = useState<string>('旗舰笔记本电脑')
   const [quota, setQuota] = useState<number>(3)
   const [theme, setTheme] = useState<VisualTheme>('sphere_3d')
   const [requireOnline, setRequireOnline] = useState<boolean>(false)
@@ -39,7 +41,6 @@ export function RaffleControlPanel({
   const restoringLockRef = useRef<boolean>(false)
   const forfeitingLockRef = useRef<boolean>(false)
 
-  // NOTE: 快照列表刷新时，若当前选中项已不在列表中，自动回退选中最新快照
   useEffect(() => {
     if (!selectedSnapshot || !snapshots.includes(selectedSnapshot)) {
       setSelectedSnapshot(snapshots[0] || '')
@@ -66,7 +67,6 @@ export function RaffleControlPanel({
 
   const handleDraw = async (prizeId: number) => {
     setStatusNotice('')
-    // NOTE: 勾选仅抽幸存者但当前无幸存者时显式拦截，绝不静默回退全员抽奖
     if (onlySurvivors && survivorIds.length === 0) {
       setStatusNotice('当前没有一站到底幸存者，无法按幸存者池开奖')
       return
@@ -84,16 +84,17 @@ export function RaffleControlPanel({
 
   const handleForfeitAndRedraw = async (winRecordId: number) => {
     if (forfeitingLockRef.current) return
-    const confirmed = window.confirm('确认将该中奖者标记为缺席作废，并立即补抽 1 人？')
-    if (!confirmed) return
+    if (!window.confirm('确认将该中奖者标记为缺席作废，并立即补抽 1 人？')) {
+      return
+    }
     forfeitingLockRef.current = true
     setForfeitingId(winRecordId)
     setStatusNotice('')
     try {
       const replacement = await forfeitAndRedraw(winRecordId, requireOnline)
-      setStatusNotice(`已作废原记录并补抽：${replacement.display_name} (${replacement.lucky_number})`)
+      setStatusNotice(`已补抽新中奖者：${replacement.display_name} (${replacement.lucky_number})`)
     } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : '缺席作废并补抽失败')
+      setStatusNotice(err instanceof Error ? err.message : '作废补抽失败')
     } finally {
       forfeitingLockRef.current = false
       setForfeitingId(null)
@@ -113,12 +114,12 @@ export function RaffleControlPanel({
   }
 
   const handleRestoreSnapshot = async () => {
+    if (restoringLockRef.current) return
     const snap = selectedSnapshot || snapshots[0]
-    if (!snap || restoringLockRef.current) return
-    const confirmed = window.confirm(
-      `确认将全场数据回滚至快照 ${snap}？当前未备份进度将被覆盖。`,
-    )
-    if (!confirmed) return
+    if (!snap) return
+    if (!window.confirm(`确认将全场数据回滚至快照 ${snap}？当前未备份进度将被覆盖。`)) {
+      return
+    }
     restoringLockRef.current = true
     setRestoring(true)
     setStatusNotice('')
@@ -137,168 +138,213 @@ export function RaffleControlPanel({
     }
   }
 
-  return (
-    <div style={{ background: 'var(--bg-panel)', padding: 16, borderRadius: 12 }}>
-      <h3 style={{ marginBottom: 12 }}>2. 奖项开奖、缺席补抽与防伪核销</h3>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr 80px 110px auto',
-          gap: 8,
-          marginBottom: 12,
-        }}
-      >
-        <input value={prizeName} onChange={(e) => setPrizeName(e.target.value)} placeholder="奖项名" />
-        <input
-          value={rewardDesc}
-          onChange={(e) => setRewardDesc(e.target.value)}
-          placeholder="奖品描述"
-        />
-        <input
-          type="number"
-          min={1}
-          value={quota}
-          onChange={(e) => setQuota(Number(e.target.value) || 1)}
-        />
-        <select value={theme} onChange={(e) => setTheme(e.target.value as VisualTheme)}>
-          <option value="sphere_3d">3D星球</option>
-          <option value="lucky_wheel">大转盘</option>
-        </select>
-        <button
-          type="button"
-          onClick={() => void handleAddPrize()}
-          style={{ padding: '0 14px', background: 'var(--accent-blue)', color: '#fff' }}
-        >
-          新增
-        </button>
-      </div>
-
-      <div style={{ display: 'flex', gap: 16, fontSize: 13, marginBottom: 12 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <input
-            type="checkbox"
-            checked={requireOnline}
-            onChange={(e) => setRequireOnline(e.target.checked)}
-          />
-          仅抽当前实时在线手机（默认关闭以保护锁屏观众）
-        </label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <input
-            type="checkbox"
-            checked={onlySurvivors}
-            onChange={(e) => setOnlySurvivors(e.target.checked)}
-          />
-          仅从一站到底幸存者 ({survivorIds.length} 人) 中抽取
-        </label>
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
-        {prizes.map((tier) => (
-          <div
-            key={tier.id}
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: '8px 12px',
-              background: 'var(--bg-card)',
-              borderRadius: 8,
-            }}
-          >
-            <span>
-              <strong>{tier.name}</strong> ({tier.reward_desc}) · 进度 {tier.drawn_count}/
-              {tier.total_quota}
-            </span>
-            <button
-              type="button"
-              disabled={drawing || tier.drawn_count >= tier.total_quota}
-              onClick={() => void handleDraw(tier.id)}
-              style={{
-                padding: '6px 14px',
-                background: 'var(--accent-gold)',
-                color: '#111827',
-              }}
-            >
-              立即开奖
+  if (mode === 'safety') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="velvet-surface" style={{ padding: 16, borderRadius: 14 }}>
+          <div style={{ fontWeight: 700, marginBottom: 12, color: 'var(--primary)' }}>
+            门店 / 领奖台 6 位防伪码核销
+          </div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <input
+              className="mono"
+              value={redeemInput}
+              maxLength={6}
+              onChange={(e) => setRedeemInput(e.target.value.toUpperCase())}
+              placeholder="输入 6 位核销码"
+              style={{ width: 200 }}
+            />
+            <button type="button" onClick={() => void handleRedeem()} className="btn btn-primary">
+              验证并核销领奖
             </button>
           </div>
-        ))}
+        </div>
+
+        <div className="velvet-surface" style={{ padding: 16, borderRadius: 14 }}>
+          <div style={{ fontWeight: 700, marginBottom: 12, color: 'var(--primary)' }}>
+            本地增量 JSON 断电快照秒级恢复
+          </div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <select
+              className="mono"
+              value={selectedSnapshot}
+              onChange={(e) => setSelectedSnapshot(e.target.value)}
+              disabled={snapshots.length === 0 || restoring}
+              style={{ flex: 1 }}
+            >
+              {snapshots.length === 0 ? (
+                <option value="">暂无可用快照</option>
+              ) : (
+                snapshots.map((snap) => (
+                  <option key={snap} value={snap}>
+                    {snap}
+                  </option>
+                ))
+              )}
+            </select>
+            <button
+              type="button"
+              disabled={snapshots.length === 0 || restoring}
+              onClick={() => void handleRestoreSnapshot()}
+              className="btn btn-danger"
+            >
+              {restoring ? '正在恢复...' : '恢复至此快照'}
+            </button>
+          </div>
+        </div>
+
+        {statusNotice && (
+          <div style={{ fontSize: 13, color: 'var(--secondary)' }}>{statusNotice}</div>
+        )}
       </div>
+    )
+  }
 
-      {/* 门店 6 位核销码与快照秒级恢复 */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-        <input
-          value={redeemInput}
-          maxLength={6}
-          onChange={(e) => setRedeemInput(e.target.value.toUpperCase())}
-          placeholder="输入6位核销码验证"
-          style={{ width: 170 }}
-        />
-        <button
-          type="button"
-          onClick={() => void handleRedeem()}
-          style={{ padding: '8px 12px', background: 'var(--accent-green)', color: '#fff' }}
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* 新增奖项 */}
+      <div className="velvet-surface" style={{ padding: 16, borderRadius: 14 }}>
+        <div style={{ fontWeight: 700, marginBottom: 12, color: 'var(--primary)' }}>
+          阶梯奖项配置与真随机开奖
+        </div>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr 84px 114px auto',
+            gap: 8,
+            marginBottom: 12,
+          }}
         >
-          核销领奖
-        </button>
+          <input value={prizeName} onChange={(e) => setPrizeName(e.target.value)} placeholder="奖项名" />
+          <input value={rewardDesc} onChange={(e) => setRewardDesc(e.target.value)} placeholder="奖品描述" />
+          <input
+            type="number"
+            min={1}
+            value={quota}
+            onChange={(e) => setQuota(Number(e.target.value) || 1)}
+          />
+          <select value={theme} onChange={(e) => setTheme(e.target.value as VisualTheme)}>
+            <option value="sphere_3d">3D 星球</option>
+            <option value="lucky_wheel">大转盘</option>
+          </select>
+          <button type="button" onClick={() => void handleAddPrize()} className="btn btn-secondary">
+            + 新增
+          </button>
+        </div>
 
-        <select
-          value={selectedSnapshot}
-          onChange={(e) => setSelectedSnapshot(e.target.value)}
-          style={{ flex: 1 }}
-        >
-          {snapshots.map((snap) => (
-            <option key={snap} value={snap}>
-              {snap}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          disabled={restoring || snapshots.length === 0}
-          onClick={() => void handleRestoreSnapshot()}
-          style={{ padding: '8px 12px', background: 'var(--bg-card)', color: '#fff' }}
-        >
-          {restoring ? '恢复中...' : '恢复快照'}
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, fontSize: 12, color: 'var(--on-surface-variant)' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              type="checkbox"
+              checked={requireOnline}
+              onChange={(e) => setRequireOnline(e.target.checked)}
+            />
+            仅抽当前实时在线手机（默认关闭以保护锁屏观众）
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              type="checkbox"
+              checked={onlySurvivors}
+              onChange={(e) => setOnlySurvivors(e.target.checked)}
+            />
+            仅从一站到底幸存者 ({survivorIds.length} 人) 中抽取
+          </label>
+        </div>
       </div>
 
       {statusNotice && (
-        <div style={{ fontSize: 13, color: 'var(--accent-gold)', marginBottom: 10 }}>
-          {statusNotice}
-        </div>
+        <div style={{ fontSize: 13, color: 'var(--secondary)' }}>{statusNotice}</div>
       )}
 
-      <div style={{ maxHeight: 180, overflowY: 'auto', fontSize: 13 }}>
-        {winners.map((win) => (
-          <div
-            key={win.win_record_id}
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: '6px 0',
-              borderBottom: '1px solid var(--border-subtle)',
-            }}
-          >
-            <span>
-              [{win.prize_name}] <strong>{win.display_name}</strong> ({win.lucky_number}) · 核销码{' '}
-              <code>{win.redemption_code}</code> · {win.status}
-            </span>
-            {win.status === 'valid' && (
+      {/* 奖项开奖列表 */}
+      <div className="velvet-surface" style={{ borderRadius: 14, overflow: 'hidden' }}>
+        {prizes.length === 0 ? (
+          <div style={{ padding: 24, textAlign: 'center', color: 'var(--on-surface-variant)' }}>
+            尚未创建奖项，请在上方添加一等奖/特等奖后即可开奖。
+          </div>
+        ) : (
+          prizes.map((tier) => (
+            <div
+              key={tier.id}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '14px 16px',
+                borderBottom: '1px solid rgba(74, 35, 45, 0.55)',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>
+                  {tier.name}{' '}
+                  <span style={{ color: 'var(--on-surface-variant)', fontWeight: 400, fontSize: 13 }}>
+                    {tier.reward_desc}
+                  </span>
+                </div>
+                <div className="mono" style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 2 }}>
+                  进度 {tier.drawn_count} / {tier.total_quota} ·{' '}
+                  {tier.visual_theme === 'lucky_wheel' ? '大转盘' : '3D 星球'}
+                </div>
+              </div>
               <button
                 type="button"
-                disabled={forfeitingId !== null}
-                onClick={() => void handleForfeitAndRedraw(win.win_record_id)}
-                style={{ padding: '3px 8px', background: 'var(--accent-red)', color: '#fff' }}
+                disabled={drawing || tier.drawn_count >= tier.total_quota}
+                onClick={() => void handleDraw(tier.id)}
+                className="btn btn-primary"
               >
-                {forfeitingId === win.win_record_id ? '补抽中...' : '缺席作废并补抽1人'}
+                {tier.drawn_count >= tier.total_quota ? '已抽完' : '立即开奖'}
               </button>
-            )}
-          </div>
-        ))}
+            </div>
+          ))
+        )}
       </div>
+
+      {/* 快捷缺席补抽核对列表 */}
+      {winners.length > 0 && (
+        <div className="velvet-surface" style={{ padding: 14, borderRadius: 14 }}>
+          <div style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginBottom: 8 }}>
+            本场中奖记录与应急补抽
+          </div>
+          <div style={{ maxHeight: 190, overflowY: 'auto' }}>
+            {winners.map((win) => (
+              <div
+                key={win.win_record_id}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '8px 0',
+                  borderBottom: '1px solid rgba(74, 35, 45, 0.5)',
+                  fontSize: 13,
+                }}
+              >
+                <span>
+                  <strong style={{ color: 'var(--primary)' }}>[{win.prize_name}]</strong>{' '}
+                  {win.display_name}{' '}
+                  <span className="mono" style={{ color: 'var(--on-surface-variant)' }}>
+                    ({win.lucky_number} · {win.redemption_code})
+                  </span>
+                </span>
+                {win.status === 'valid' ? (
+                  <button
+                    type="button"
+                    disabled={forfeitingId !== null}
+                    onClick={() => void handleForfeitAndRedraw(win.win_record_id)}
+                    className="btn btn-danger"
+                    style={{ padding: '4px 10px', fontSize: 12 }}
+                  >
+                    {forfeitingId === win.win_record_id ? '补抽中...' : '缺席作废并补抽'}
+                  </button>
+                ) : (
+                  <span style={{ fontSize: 12, color: win.status === 'redeemed' ? 'var(--success)' : 'var(--on-surface-variant)' }}>
+                    {win.status === 'redeemed' ? '已核销' : '已作废'}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

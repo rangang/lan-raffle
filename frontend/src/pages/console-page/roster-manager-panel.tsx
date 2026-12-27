@@ -2,8 +2,8 @@ import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { requestJson } from '../../services/api-client'
 import type { JoinMode, ParticipantAdmin, ScenePreset, SessionConfig } from '../../types/domain'
 
-const ROW_HEIGHT = 42
-const VIEWPORT_HEIGHT = 336
+const ROW_HEIGHT = 44
+const VIEWPORT_HEIGHT = 352
 
 interface RosterManagerPanelProps {
   session: SessionConfig
@@ -12,9 +12,9 @@ interface RosterManagerPanelProps {
 }
 
 /**
- * 导播名单池管理与审核面板（内置定高虚拟滚动视窗，1000+ 人列表渲染稳保 60FPS）
+ * 导播双池名单与审核管理面板（内置定高虚拟滚动视窗 + 筛选归零/夹紧 + 场次同步）
  * @param props 场次设置、完整名单与刷新回调
- * @returns 名单与审核管理卡片
+ * @returns 名单与审核面板
  */
 export function RosterManagerPanel({ session, roster, onRefresh }: RosterManagerPanelProps) {
   const [title, setTitle] = useState<string>(session.title)
@@ -25,10 +25,10 @@ export function RosterManagerPanel({ session, roster, onRefresh }: RosterManager
   const [allowJoin, setAllowJoin] = useState<boolean>(session.allow_join)
   const [scrollTop, setScrollTop] = useState<number>(0)
   const [onlyPending, setOnlyPending] = useState<boolean>(false)
-  const [statusNotice, setStatusNotice] = useState<string>('')
+  const [statusMsg, setStatusMsg] = useState<string>('')
+  const [isError, setIsError] = useState<boolean>(false)
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
 
-  // NOTE: 当后端场次配置变更或执行快照恢复后，同步最新字段到本地表单状态
   useEffect(() => {
     setTitle(session.title)
     setScenePreset(session.scene_preset)
@@ -54,7 +54,13 @@ export function RosterManagerPanel({ session, roster, onRefresh }: RosterManager
     [roster],
   )
 
-  // NOTE: 列表长度缩减时夹紧滚动偏移量，防止切换筛选或批量审核后视窗落在空白区域
+  useEffect(() => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0
+    }
+    setScrollTop(0)
+  }, [onlyPending])
+
   useEffect(() => {
     const maxScroll = Math.max(0, filteredList.length * ROW_HEIGHT - VIEWPORT_HEIGHT)
     if (scrollTop > maxScroll) {
@@ -65,20 +71,13 @@ export function RosterManagerPanel({ session, roster, onRefresh }: RosterManager
     }
   }, [filteredList.length, scrollTop])
 
-  const handleToggleOnlyPending = () => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = 0
-    }
-    setScrollTop(0)
-    setOnlyPending((prev) => !prev)
-  }
-
   const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 2)
   const visibleCount = Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT) + 4
   const visibleItems = filteredList.slice(startIdx, startIdx + visibleCount)
 
   const handleSaveSession = async () => {
-    setStatusNotice('')
+    setStatusMsg('')
+    setIsError(false)
     try {
       await requestJson('/api/v1/admin/session', {
         method: 'PUT',
@@ -92,25 +91,31 @@ export function RosterManagerPanel({ session, roster, onRefresh }: RosterManager
           preferred_ip: session.preferred_ip,
         }),
       })
-      setStatusNotice('场次配置已保存')
+      setStatusMsg('场次配置已保存并同步大屏')
       await onRefresh()
     } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : '保存场次配置失败')
+      setIsError(true)
+      setStatusMsg(err instanceof Error ? err.message : '保存场次配置失败')
     }
   }
 
   const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    setStatusNotice('')
+    setStatusMsg('')
+    setIsError(false)
     const form = new FormData()
     form.append('file', file)
     try {
-      await requestJson('/api/v1/admin/roster/import-excel', { method: 'POST', body: form })
-      setStatusNotice(`名单文件 ${file.name} 导入成功`)
+      const res = await requestJson<{ imported_count: number }>('/api/v1/admin/roster/import-excel', {
+        method: 'POST',
+        body: form,
+      })
+      setStatusMsg(`已导入 ${res.imported_count} 名预设名单并自动备份快照`)
       await onRefresh()
     } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : '导入名单文件失败')
+      setIsError(true)
+      setStatusMsg(err instanceof Error ? err.message : '导入名单失败')
     } finally {
       e.target.value = ''
     }
@@ -118,177 +123,201 @@ export function RosterManagerPanel({ session, roster, onRefresh }: RosterManager
 
   const handleBatchReview = async (ids: number[], approve: boolean) => {
     if (ids.length === 0) return
-    setStatusNotice('')
+    setStatusMsg('')
+    setIsError(false)
     try {
       await requestJson('/api/v1/admin/roster/review', {
         method: 'POST',
         body: JSON.stringify({ participant_ids: ids, approve }),
       })
-      setStatusNotice(`已${approve ? '通过' : '驳回'} ${ids.length} 条审核申请`)
+      setStatusMsg(approve ? `已通过 ${ids.length} 条入池申请` : `已驳回 ${ids.length} 条申请`)
       await onRefresh()
     } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : '批量审核操作失败')
+      setIsError(true)
+      setStatusMsg(err instanceof Error ? err.message : '审核操作失败')
     }
   }
 
   return (
-    <div style={{ background: 'var(--bg-panel)', padding: 16, borderRadius: 12 }}>
-      <h3 style={{ marginBottom: 12 }}>1. 场次与双名单池管理（总计 {roster.length} 人）</h3>
-
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="活动主标题" />
-        <select
-          value={scenePreset}
-          onChange={(e) => setScenePreset(e.target.value as ScenePreset)}
-        >
-          <option value="annual_party">公司年会预设</option>
-          <option value="campus_event">学校晚会/课堂预设</option>
-          <option value="store_promo">门店促销核销预设</option>
-        </select>
-        <select value={joinMode} onChange={(e) => setJoinMode(e.target.value as JoinMode)}>
-          <option value="open">免审直接入池</option>
-          <option value="whitelist_or_apply">白名单免审 + 现场申请待审</option>
-          <option value="manual_review">全员人工审核入池</option>
-        </select>
-        <input
-          value={entryPin}
-          maxLength={4}
-          onChange={(e) => setEntryPin(e.target.value)}
-          placeholder="可选4位数字PIN码(留空不限)"
-        />
-        <input
-          type="number"
-          value={capacity}
-          onChange={(e) => setCapacity(Number(e.target.value) || 200)}
-          placeholder="预计会场人数(>=500触发/22检测)"
-        />
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* 场次配置卡 */}
+      <div className="velvet-surface" style={{ padding: 16, borderRadius: 14 }}>
+        <div style={{ fontWeight: 700, marginBottom: 12, color: 'var(--primary)' }}>
+          活动场次与入池规则配置
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 12 }}>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="活动主标题" />
+          <select value={scenePreset} onChange={(e) => setScenePreset(e.target.value as ScenePreset)}>
+            <option value="annual_party">公司年会预设</option>
+            <option value="campus_event">学校晚会/课堂预设</option>
+            <option value="store_promo">门店促销核销预设</option>
+          </select>
+          <select value={joinMode} onChange={(e) => setJoinMode(e.target.value as JoinMode)}>
+            <option value="open">免审直接入池</option>
+            <option value="whitelist_or_apply">白名单免审 + 现场申请待审</option>
+            <option value="manual_review">全员人工审核入池</option>
+          </select>
           <input
-            type="checkbox"
-            checked={allowJoin}
-            onChange={(e) => setAllowJoin(e.target.checked)}
+            className="mono"
+            value={entryPin}
+            maxLength={4}
+            onChange={(e) => setEntryPin(e.target.value)}
+            placeholder="可选 4 位 PIN 口令"
           />
-          开启手机扫码入池通道
-        </label>
-      </div>
-
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-        <button
-          type="button"
-          onClick={() => void handleSaveSession()}
-          style={{ padding: '8px 14px', background: 'var(--accent-blue)', color: '#fff' }}
-        >
-          保存场次配置
-        </button>
-        <label
-          style={{
-            padding: '8px 14px',
-            background: 'var(--bg-card)',
-            borderRadius: 8,
-            fontSize: 13,
-            cursor: 'pointer',
-          }}
-        >
-          导入 Excel/CSV 白名单
           <input
-            type="file"
-            accept=".xlsx,.csv"
-            onChange={(e) => void handleFileUpload(e)}
-            style={{ display: 'none' }}
+            type="number"
+            value={capacity}
+            onChange={(e) => setCapacity(Number(e.target.value) || 200)}
+            placeholder="预计会场人数(>=500测/22)"
           />
-        </label>
-        {pendingIds.length > 0 && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+            <input
+              type="checkbox"
+              checked={allowJoin}
+              onChange={(e) => setAllowJoin(e.target.checked)}
+            />
+            开启扫码入池通道
+          </label>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <button type="button" onClick={() => void handleSaveSession()} className="btn btn-primary">
+            保存场次配置
+          </button>
+          <label className="btn btn-secondary">
+            导入 Excel / CSV 白名单
+            <input
+              type="file"
+              accept=".xlsx,.csv"
+              onChange={(e) => void handleFileUpload(e)}
+              style={{ display: 'none' }}
+            />
+          </label>
+          {pendingIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleBatchReview(pendingIds, true)}
+              className="btn btn-success"
+            >
+              一键通过全部待审 ({pendingIds.length})
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void handleBatchReview(pendingIds, true)}
-            style={{ padding: '8px 14px', background: 'var(--accent-green)', color: '#fff' }}
+            onClick={() => setOnlyPending((prev) => !prev)}
+            className="btn btn-ghost"
           >
-            一键通过全部待审 ({pendingIds.length})
+            {onlyPending ? '显示全部名单' : `仅看待审 (${pendingIds.length})`}
           </button>
+        </div>
+
+        {statusMsg && (
+          <div
+            style={{
+              marginTop: 10,
+              fontSize: 12,
+              color: isError ? 'var(--danger)' : 'var(--secondary)',
+            }}
+          >
+            {statusMsg}
+          </div>
         )}
-        <button
-          type="button"
-          onClick={handleToggleOnlyPending}
-          style={{ padding: '8px 12px', background: 'var(--bg-card)', color: '#fff' }}
-        >
-          {onlyPending ? '显示全部名单' : `仅看待审(${pendingIds.length})`}
-        </button>
       </div>
 
-      {statusNotice && (
-        <div style={{ fontSize: 13, color: 'var(--accent-gold)', marginBottom: 10 }}>
-          {statusNotice}
+      {/* 定高虚拟滚动名单列表 */}
+      <div className="velvet-surface" style={{ borderRadius: 14, overflow: 'hidden' }}>
+        <div
+          style={{
+            padding: '10px 14px',
+            borderBottom: '1px solid var(--outline-variant)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            fontSize: 12,
+            color: 'var(--on-surface-variant)',
+          }}
+        >
+          <span>双池参与者名单（定高虚拟滚动）</span>
+          <span className="mono">共 {filteredList.length} 人</span>
         </div>
-      )}
 
-      {/* 定高虚拟滚动容器 */}
-      <div
-        ref={scrollContainerRef}
-        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-        style={{
-          height: VIEWPORT_HEIGHT,
-          overflowY: 'auto',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 8,
-          position: 'relative',
-        }}
-      >
-        <div style={{ height: filteredList.length * ROW_HEIGHT, position: 'relative' }}>
-          {visibleItems.map((person, offset) => {
-            const index = startIdx + offset
-            return (
-              <div
-                key={person.id}
-                style={{
-                  position: 'absolute',
-                  top: index * ROW_HEIGHT,
-                  left: 0,
-                  right: 0,
-                  height: ROW_HEIGHT,
-                  padding: '0 12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  borderBottom: '1px solid var(--border-subtle)',
-                  fontSize: 13,
-                }}
-              >
-                <span>
-                  {person.lucky_number} · <strong>{person.display_name}</strong> ({person.group_name})
-                  [{person.camp === 'red' ? '红' : '蓝'} x{person.weight_bonus}]
-                </span>
-                <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <span>{person.review_status}</span>
-                  {person.review_status === 'pending' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => void handleBatchReview([person.id], true)}
-                        style={{
-                          padding: '3px 8px',
-                          background: 'var(--accent-green)',
-                          color: '#fff',
-                        }}
-                      >
-                        通过
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleBatchReview([person.id], false)}
-                        style={{
-                          padding: '3px 8px',
-                          background: 'var(--accent-red)',
-                          color: '#fff',
-                        }}
-                      >
-                        驳回
-                      </button>
-                    </>
-                  )}
-                </span>
-              </div>
-            )
-          })}
+        <div
+          ref={scrollContainerRef}
+          onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+          style={{ height: VIEWPORT_HEIGHT, overflowY: 'auto', position: 'relative' }}
+        >
+          <div style={{ height: filteredList.length * ROW_HEIGHT, position: 'relative' }}>
+            {visibleItems.map((person, offset) => {
+              const index = startIdx + offset
+              return (
+                <div
+                  key={person.id}
+                  style={{
+                    position: 'absolute',
+                    top: index * ROW_HEIGHT,
+                    left: 0,
+                    right: 0,
+                    height: ROW_HEIGHT,
+                    padding: '0 14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    borderBottom: '1px solid rgba(74, 35, 45, 0.55)',
+                    fontSize: 13,
+                  }}
+                >
+                  <span>
+                    <span className="mono" style={{ color: 'var(--primary)', marginRight: 10 }}>
+                      {person.lucky_number}
+                    </span>
+                    <strong>{person.display_name}</strong>{' '}
+                    <span style={{ color: 'var(--on-surface-variant)', fontSize: 12 }}>
+                      {person.group_name} · {person.camp === 'red' ? '红方' : '蓝方'} ×
+                      {person.weight_bonus}
+                    </span>
+                  </span>
+                  <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        color:
+                          person.review_status === 'approved'
+                            ? 'var(--success)'
+                            : person.review_status === 'pending'
+                              ? 'var(--warning)'
+                              : 'var(--on-surface-variant)',
+                      }}
+                    >
+                      {person.review_status === 'approved'
+                        ? person.is_online
+                          ? '已入池 · 在线'
+                          : '已入池 · 保活'
+                        : person.review_status}
+                    </span>
+                    {person.review_status === 'pending' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleBatchReview([person.id], true)}
+                          className="btn btn-success"
+                          style={{ padding: '3px 10px', fontSize: 12 }}
+                        >
+                          通过
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleBatchReview([person.id], false)}
+                          className="btn btn-danger"
+                          style={{ padding: '3px 10px', fontSize: 12 }}
+                        >
+                          驳回
+                        </button>
+                      </>
+                    )}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
         </div>
       </div>
     </div>

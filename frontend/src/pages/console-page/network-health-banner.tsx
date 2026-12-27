@@ -1,3 +1,4 @@
+import { LanIcon, MonitorIcon } from '../../components/icons'
 import type { NetworkHealthReport } from '../../types/domain'
 
 interface NetworkHealthBannerProps {
@@ -8,9 +9,9 @@ interface NetworkHealthBannerProps {
 }
 
 /**
- * 导播台顶部局域网多网卡切换器与 /22 子网掩码预警横幅
+ * 导播控制台演播厅顶栏：多网卡切换、实时在线计数、一键投放扩展屏大屏与 /22 子网掩码预警条
  * @param props 网卡体检报告与副屏投放动作
- * @returns 顶部组网状态栏
+ * @returns 顶栏与组网告警区域
  */
 export function NetworkHealthBanner({
   network,
@@ -19,62 +20,71 @@ export function NetworkHealthBanner({
   onLaunchStage,
 }: NetworkHealthBannerProps) {
   return (
-    <section
-      style={{
-        background: 'var(--bg-panel)',
-        padding: 16,
-        borderRadius: 12,
-        marginBottom: 16,
-        border: '1px solid var(--border-subtle)',
-      }}
-    >
-      <div
+    <>
+      <header
         style={{
+          minHeight: 58,
+          padding: '8px 20px',
           display: 'flex',
           flexWrap: 'wrap',
-          gap: 14,
-          justifyContent: 'space-between',
           alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          background: 'var(--surface-low)',
+          borderBottom: '1px solid var(--outline-variant)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <strong>局域网扫码网卡：</strong>
-          <select value={network.selected_ip} onChange={(e) => void onSelectIp(e.target.value)}>
-            {network.interfaces.map((iface) => (
-              <option key={`${iface.name}-${iface.ip}`} value={iface.ip}>
-                [{iface.is_wireless ? '无线Wi-Fi' : '有线千兆'}] {iface.name} - {iface.ip}/
-                {iface.cidr_prefix} (可容纳 {iface.usable_hosts} 台)
-              </option>
-            ))}
-          </select>
-          <span style={{ fontSize: 13, color: 'var(--accent-green)' }}>
-            实时 WebSocket 在线：{onlineCount} 人
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <strong className="champagne-text" style={{ fontSize: 16, letterSpacing: 0.5 }}>
+            星河盛典 · 演播导播主控台
+          </strong>
+          <span style={{ width: 1, height: 14, background: 'var(--outline-variant)' }} />
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ color: 'var(--primary)', display: 'inline-flex' }}>
+              <LanIcon size={15} />
+            </span>
+            <select
+              value={network.selected_ip}
+              onChange={(e) => void onSelectIp(e.target.value)}
+              className="mono"
+              style={{ padding: '6px 10px', fontSize: 12 }}
+            >
+              {network.interfaces.map((iface) => (
+                <option key={`${iface.name}-${iface.ip}`} value={iface.ip}>
+                  [{iface.is_wireless ? '无线Wi-Fi' : '千兆有线'}] {iface.name} · {iface.ip}/
+                  {iface.cidr_prefix} ({iface.usable_hosts} IP)
+                </option>
+              ))}
+            </select>
+          </div>
+          <span className="pill-badge tnum" style={{ padding: '4px 10px' }}>
+            <span className="live-dot" />
+            WS 在线 <strong className="mono" style={{ color: 'var(--success)' }}>{onlineCount}</strong>
           </span>
         </div>
 
         <button
           type="button"
           onClick={() => void onLaunchStage()}
-          style={{
-            padding: '10px 18px',
-            background: 'var(--accent-gold)',
-            color: '#111827',
-          }}
+          className="btn btn-primary"
+          style={{ borderRadius: 999, padding: '8px 18px' }}
         >
-          一键投放无边框大屏至扩展屏
+          <MonitorIcon size={15} />
+          一键投放扩展屏大屏
         </button>
-      </div>
+      </header>
 
       {network.warnings.length > 0 && (
         <div
           style={{
-            marginTop: 12,
-            padding: 12,
-            borderRadius: 8,
-            background: 'rgba(239, 68, 68, 0.16)',
-            border: '1px solid var(--accent-red)',
-            color: '#fecaca',
-            fontSize: 13,
+            padding: '10px 20px',
+            background: 'rgba(244, 63, 94, 0.12)',
+            borderBottom: '1px solid rgba(244, 63, 94, 0.35)',
+            color: '#fecdd3',
+            fontSize: 12,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
           }}
         >
           {network.warnings.map((warn) => (
@@ -82,6 +92,6 @@ export function NetworkHealthBanner({
           ))}
         </div>
       )}
-    </section>
+    </>
   )
 }

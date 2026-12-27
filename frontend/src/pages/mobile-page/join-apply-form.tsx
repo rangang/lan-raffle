@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react'
+import { SparkIcon } from '../../components/icons'
 
 interface JoinApplyFormProps {
   sessionTitle: string
@@ -13,7 +14,7 @@ interface JoinApplyFormProps {
 }
 
 /**
- * 手机端纯离线扫码主动入池申请表单
+ * 手机端纯离线扫码主动入池申请表单（绛红丝绒电子请柬视觉）
  * @param props 场次入池控制参数与提交回调
  * @returns 入池表单视图
  */
@@ -58,69 +59,103 @@ export function JoinApplyForm({
   }
 
   return (
-    <div style={{ maxWidth: 420, margin: '28px auto', padding: '0 16px' }}>
+    <div
+      className="stage-spotlight"
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px 16px',
+      }}
+    >
       <div
+        className="velvet-rim-card"
         style={{
-          background: 'var(--bg-panel)',
-          borderRadius: 16,
-          padding: 24,
-          border: '1px solid var(--border-subtle)',
+          width: '100%',
+          maxWidth: 400,
+          borderRadius: 22,
+          padding: '28px 22px',
         }}
       >
-        <h1 style={{ fontSize: 22, marginBottom: 8, color: 'var(--accent-gold)' }}>
-          {sessionTitle}
-        </h1>
-        <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 20 }}>
-          连入现场局域网即可免安装参与抽奖与实时互动游戏
-        </p>
+        <div style={{ textAlign: 'center', marginBottom: 22 }}>
+          <div
+            style={{
+              width: 44,
+              height: 44,
+              margin: '0 auto 12px',
+              borderRadius: '50%',
+              background: 'var(--secondary-container)',
+              border: '1px solid rgba(243, 198, 182, 0.45)',
+              display: 'grid',
+              placeItems: 'center',
+              color: 'var(--primary)',
+            }}
+          >
+            <SparkIcon size={20} />
+          </div>
+          <div className="mono" style={{ fontSize: 11, letterSpacing: 3, color: 'var(--primary)', marginBottom: 4 }}>
+            INVITATION · LAN PASS
+          </div>
+          <h1 className="champagne-text" style={{ fontSize: 22, fontWeight: 800 }}>
+            {sessionTitle}
+          </h1>
+          <p style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 6 }}>
+            免安装直连局域网 · 入池后锁屏熄屏资格永久保留
+          </p>
+        </div>
 
         {!allowJoin ? (
-          <div style={{ padding: 16, background: 'var(--bg-card)', borderRadius: 10 }}>
+          <div
+            className="velvet-surface"
+            style={{ padding: 18, borderRadius: 12, textAlign: 'center', color: 'var(--on-surface-variant)' }}
+          >
             当前主持人已暂停新成员入池，请留意大屏通知。
           </div>
         ) : (
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <input
               placeholder="姓名 / 昵称（必填）"
               maxLength={24}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
+              style={{ height: 44 }}
             />
             <input
               placeholder="部门 / 班级 / 战队（选填）"
               maxLength={24}
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
+              style={{ height: 44 }}
             />
             <input
               placeholder="工号 / 学号 / 手机号后4位或小票号（选填）"
               maxLength={24}
               value={identifierCode}
               onChange={(e) => setIdentifierCode(e.target.value)}
+              style={{ height: 44 }}
             />
             {requirePin && (
               <input
+                className="mono"
                 placeholder="请输入大屏公布的四位数字口令"
                 maxLength={4}
                 inputMode="numeric"
                 value={entryPin}
                 onChange={(e) => setEntryPin(e.target.value)}
+                style={{ height: 44 }}
               />
             )}
             {localError && (
-              <div style={{ color: 'var(--accent-red)', fontSize: 13 }}>{localError}</div>
+              <div style={{ color: 'var(--danger)', fontSize: 13 }}>{localError}</div>
             )}
             <button
               type="submit"
               disabled={submitting}
-              style={{
-                padding: '14px 0',
-                fontSize: 16,
-                background: 'var(--accent-gold)',
-                color: '#111827',
-              }}
+              className="btn btn-primary"
+              style={{ height: 46, fontSize: 15, borderRadius: 12, marginTop: 6 }}
             >
-              {submitting ? '正在进入奖池...' : '立即加入抽奖池'}
+              {submitting ? '正在签发入场凭证...' : '立即加入盛典奖池'}
             </button>
           </form>
         )}

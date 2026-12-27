@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// NOTE: 将 three 独立拆包，配合路由级 React.lazy 确保手机端 H5 首屏绝不加载 3D 引擎，Gzip 严格 < 120KB
+// NOTE: 将 three、gsap 与 qrcode 独立拆包，配合路由级 React.lazy 确保手机端 H5 首屏绝不加载大屏引擎，Gzip 严格 < 120KB
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -21,6 +21,9 @@ export default defineConfig({
         manualChunks(id) {
           if (/[\\/]node_modules[\\/]three[\\/]/.test(id)) {
             return 'stage-three-vendor'
+          }
+          if (/[\\/]node_modules[\\/]gsap[\\/]/.test(id)) {
+            return 'stage-motion-vendor'
           }
           if (/[\\/]node_modules[\\/]qrcode[\\/]/.test(id)) {
             return 'stage-qr-vendor'

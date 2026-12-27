@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { BoltIcon, SendIcon } from '../../components/icons'
 import type { CampType, CompactMobileSyncFrame } from '../../types/domain'
 
 interface MobileGamePadProps {
@@ -10,13 +11,12 @@ interface MobileGamePadProps {
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D']
 const TUG_BATCH_WINDOW_MS = 200
-const BAG_GRAB_COOLDOWN_MS = 800
+const GRAB_BAG_COOLDOWN_MS = 800
 
 /**
- * 手机端现场互动游戏手柄：
- * 采用触控连击与左右滑屏等效交互替代 DeviceMotionEvent，彻底规避 iOS 局域网 HTTP 禁用陀螺仪陷阱
+ * 手机端现场互动游戏手柄（绛红丝绒视觉 + 无陀螺仪双模触控 + 200ms 拔河聚合 + 800ms 福袋冷却）
  * @param props 阵营、1Hz 同步帧与上行 WebSocket 回调
- * @returns 动态切换的游戏操控界面
+ * @returns 动态切换的游戏操控界面与底部常驻弹幕栏
  */
 export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGamePadProps) {
   const [selectedQuizIdx, setSelectedQuizIdx] = useState<number | null>(null)
@@ -25,9 +25,8 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
   const [bagCooldown, setBagCooldown] = useState<boolean>(false)
   const pendingDeltaRef = useRef<number>(0)
   const touchStartXRef = useRef<number | null>(null)
-  const bagCooldownTimerRef = useRef<number | undefined>(undefined)
+  const bagCooldownTimerRef = useRef<number | null>(null)
 
-  // NOTE: 切离答题模式、非答题阶段或进入新一轮答题时自动清空本地选中态
   useEffect(() => {
     if (syncFrame.g !== 'survivor_quiz' || syncFrame.p !== 'answering') {
       setSelectedQuizIdx(null)
@@ -36,30 +35,28 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
     setSelectedQuizIdx(null)
   }, [syncFrame.g, syncFrame.p, syncFrame.oc])
 
-  // NOTE: 切换游戏模式或拔河阶段（切回非 running 或新一轮重新 running）时重置本地连击计数与触摸起点
   useEffect(() => {
     setLocalCombo(0)
+    pendingDeltaRef.current = 0
     touchStartXRef.current = null
   }, [syncFrame.g, syncFrame.p])
 
-  // NOTE: 切离福袋雨或退出下红包阶段时立即解除抢福袋冷却并清理定时器
   useEffect(() => {
     if (syncFrame.g !== 'barrage_lucky_bag' || syncFrame.p !== 'raining') {
-      if (bagCooldownTimerRef.current !== undefined) {
-        window.clearTimeout(bagCooldownTimerRef.current)
-        bagCooldownTimerRef.current = undefined
-      }
       setBagCooldown(false)
+      if (bagCooldownTimerRef.current !== null) {
+        window.clearTimeout(bagCooldownTimerRef.current)
+        bagCooldownTimerRef.current = null
+      }
     }
     return () => {
-      if (bagCooldownTimerRef.current !== undefined) {
+      if (bagCooldownTimerRef.current !== null) {
         window.clearTimeout(bagCooldownTimerRef.current)
-        bagCooldownTimerRef.current = undefined
+        bagCooldownTimerRef.current = null
       }
     }
   }, [syncFrame.g, syncFrame.p])
 
-  // NOTE: 200ms 微批窗口合并拔河点击与滑屏增量，将千人并发上行服务端 QPS 降低 80% 以上
   useEffect(() => {
     if (syncFrame.g !== 'tug_of_war' || syncFrame.p !== 'running') {
       pendingDeltaRef.current = 0
@@ -98,165 +95,225 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
     if (bagCooldown || syncFrame.p !== 'raining' || syncFrame.lb <= 0) return
     setBagCooldown(true)
     onSendWs({ type: 'grab_bag' })
-    if (bagCooldownTimerRef.current !== undefined) {
-      window.clearTimeout(bagCooldownTimerRef.current)
-    }
     bagCooldownTimerRef.current = window.setTimeout(() => {
-      bagCooldownTimerRef.current = undefined
       setBagCooldown(false)
-    }, BAG_GRAB_COOLDOWN_MS)
+      bagCooldownTimerRef.current = null
+    }, GRAB_BAG_COOLDOWN_MS)
   }
 
+  const quizOptionCount = Math.min(OPTION_LABELS.length, Math.max(2, syncFrame.oc))
+
   return (
-    <div
-      style={{
-        background: 'var(--bg-panel)',
-        borderRadius: 16,
-        padding: 18,
-        border: '1px solid var(--border-subtle)',
-      }}
-    >
-      {/* 常驻弹幕发送栏 */}
-      <form onSubmit={handleBarrageSubmit} style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* 游戏交互主体区 */}
+      <section
+        className="velvet-surface"
+        style={{
+          borderRadius: 18,
+          padding: 18,
+        }}
+      >
+        {syncFrame.g === 'idle' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 15 }}>现场互动游戏大厅</strong>
+              <span style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>
+                阵营：{camp === 'red' ? '炽焰红方' : '极光蓝方'}
+              </span>
+            </div>
+            <div
+              style={{
+                padding: '16px 14px',
+                borderRadius: 12,
+                background: 'var(--surface-low)',
+                border: '1px solid var(--outline-variant)',
+                fontSize: 13,
+                color: 'var(--on-surface-variant)',
+                lineHeight: 1.55,
+              }}
+            >
+              您已成功加入大屏抽奖池。主持人开启「一站到底」「红蓝大拔河」或「天降福袋雨」时，此区域将自动切换为专属互动手柄。
+            </div>
+          </div>
+        )}
+
+        {syncFrame.g === 'survivor_quiz' && (
+          <div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 12,
+              }}
+            >
+              <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--primary)' }}>
+                <BoltIcon size={16} /> 一站到底淘汰赛
+              </strong>
+              <span className="mono" style={{ fontSize: 12, color: 'var(--secondary)' }}>
+                全场幸存 {syncFrame.sc} 人
+              </span>
+            </div>
+            {syncFrame.p !== 'answering' ? (
+              <p style={{ color: 'var(--on-surface-variant)', fontSize: 13, padding: '18px 0' }}>
+                请留意大屏题目，等待下一题抢答开启...
+              </p>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                {Array.from({ length: quizOptionCount }).map((_, idx) => {
+                  const label = OPTION_LABELS[idx]
+                  const active = selectedQuizIdx === idx
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={selectedQuizIdx !== null}
+                      onClick={() => {
+                        setSelectedQuizIdx(idx)
+                        onSendWs({ type: 'quiz_answer', option_index: idx })
+                      }}
+                      className={`btn ${active ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ height: 68, fontSize: 20, borderRadius: 14 }}
+                    >
+                      选项 {label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {syncFrame.g === 'tug_of_war' && (
+          <div
+            onTouchStart={(e) => {
+              touchStartXRef.current = e.touches[0]?.clientX ?? null
+            }}
+            onTouchMove={(e) => {
+              const currentX = e.touches[0]?.clientX
+              if (
+                touchStartXRef.current !== null &&
+                currentX !== undefined &&
+                Math.abs(currentX - touchStartXRef.current) > 28
+              ) {
+                touchStartXRef.current = currentX
+                triggerPowerHit()
+              }
+            }}
+            onTouchEnd={() => {
+              touchStartXRef.current = null
+            }}
+            onTouchCancel={() => {
+              touchStartXRef.current = null
+            }}
+            style={{ textAlign: 'center', touchAction: 'none', userSelect: 'none' }}
+          >
+            <div
+              className="tnum"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: 13,
+                fontWeight: 700,
+                marginBottom: 12,
+              }}
+            >
+              <span style={{ color: 'var(--team-red)' }}>红方 {syncFrame.r}</span>
+              <span style={{ color: 'var(--team-blue)' }}>蓝方 {syncFrame.b}</span>
+            </div>
+            <button
+              type="button"
+              disabled={syncFrame.p !== 'running'}
+              onClick={triggerPowerHit}
+              style={{
+                width: '100%',
+                height: 176,
+                borderRadius: 20,
+                border: `1px solid ${camp === 'red' ? 'rgba(244,63,94,0.65)' : 'rgba(56,189,248,0.65)'}`,
+                background:
+                  camp === 'red'
+                    ? 'radial-gradient(circle at 50% 40%, rgba(244, 63, 94, 0.36), rgba(38, 15, 22, 0.96))'
+                    : 'radial-gradient(circle at 50% 40%, rgba(56, 189, 248, 0.34), rgba(20, 15, 36, 0.96))',
+                color: 'var(--on-surface)',
+                touchAction: 'none',
+                userSelect: 'none',
+                cursor: 'pointer',
+              }}
+            >
+              <div className="mono" style={{ fontSize: 11, letterSpacing: 2, color: 'var(--primary)' }}>
+                {camp === 'red' ? 'CRIMSON TEAM' : 'AZURE TEAM'} · TAP OR SWIPE
+              </div>
+              <div className="mono" style={{ fontSize: 44, fontWeight: 800, margin: '6px 0' }}>
+                {localCombo}
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--on-surface-variant)' }}>
+                {syncFrame.p === 'running' ? '狂点或左右滑屏蓄力（200ms 削峰上报）' : '等待主持人吹哨开赛'}
+              </div>
+            </button>
+          </div>
+        )}
+
+        {syncFrame.g === 'barrage_lucky_bag' && (
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: 14, color: 'var(--secondary)', marginBottom: 12 }}>
+              天降福袋雨 · 剩余 <strong className="mono">{syncFrame.lb}</strong> 个
+            </div>
+            <button
+              type="button"
+              disabled={bagCooldown || syncFrame.p !== 'raining' || syncFrame.lb <= 0}
+              onClick={handleGrabBag}
+              className="btn btn-primary"
+              style={{ width: '100%', height: 116, fontSize: 19, borderRadius: 16 }}
+            >
+              {syncFrame.p === 'raining'
+                ? bagCooldown
+                  ? '正在拆开福袋...'
+                  : '点击抢拆幸运福袋'
+                : '发送祝福弹幕参与定格抽锦鲤'}
+            </button>
+            {bagNotice && (
+              <div style={{ marginTop: 10, color: 'var(--success)', fontSize: 13, fontWeight: 600 }}>
+                {bagNotice}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 底部常驻弹幕发送栏 */}
+      <form
+        onSubmit={handleBarrageSubmit}
+        className="velvet-surface"
+        style={{
+          display: 'flex',
+          gap: 8,
+          padding: 10,
+          borderRadius: 999,
+        }}
+      >
         <input
-          style={{ flex: 1 }}
+          style={{
+            flex: 1,
+            borderRadius: 999,
+            border: 'none',
+            background: 'transparent',
+            padding: '6px 12px',
+          }}
           maxLength={48}
-          placeholder="发送星光弹幕上大屏..."
+          placeholder="发送祝福弹幕至大屏..."
           value={barrageInput}
           onChange={(e) => setBarrageInput(e.target.value)}
         />
         <button
           type="submit"
           disabled={!barrageInput.trim()}
-          style={{ padding: '0 16px', background: 'var(--accent-blue)', color: '#fff' }}
+          aria-label="发送弹幕"
+          className="btn btn-primary"
+          style={{ width: 40, height: 40, padding: 0, borderRadius: '50%' }}
         >
-          发送
+          <SendIcon size={16} />
         </button>
       </form>
-
-      {syncFrame.g === 'idle' && (
-        <div style={{ textAlign: 'center', padding: '24px 8px', color: 'var(--text-muted)' }}>
-          您已进入现场奖池（阵营：{camp === 'red' ? '红方战队' : '蓝方战队'}）。
-          请留意大屏抽奖滚动与主持人互动口令！
-        </div>
-      )}
-
-      {syncFrame.g === 'survivor_quiz' && (
-        <div>
-          <h3 style={{ marginBottom: 10 }}>
-            一站到底淘汰赛 · 当前全场幸存 {syncFrame.sc} 人
-          </h3>
-          {syncFrame.p !== 'answering' ? (
-            <p style={{ color: 'var(--text-muted)' }}>请看大屏题目，等待下一题抢答开启...</p>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              {Array.from({
-                length: Math.min(OPTION_LABELS.length, Math.max(2, syncFrame.oc)),
-              }).map((_, idx) => (
-                <button
-                  key={OPTION_LABELS[idx]}
-                  type="button"
-                  disabled={selectedQuizIdx !== null}
-                  onClick={() => {
-                    setSelectedQuizIdx(idx)
-                    onSendWs({ type: 'quiz_answer', option_index: idx })
-                  }}
-                  style={{
-                    padding: '22px 0',
-                    fontSize: 22,
-                    background:
-                      selectedQuizIdx === idx ? 'var(--accent-gold)' : 'var(--bg-card)',
-                    color: selectedQuizIdx === idx ? '#111827' : '#fff',
-                  }}
-                >
-                  选项 {OPTION_LABELS[idx]}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {syncFrame.g === 'tug_of_war' && (
-        <div
-          onTouchStart={(e) => {
-            touchStartXRef.current = e.touches[0]?.clientX ?? null
-          }}
-          onTouchMove={(e) => {
-            const currentX = e.touches[0]?.clientX
-            if (
-              touchStartXRef.current !== null &&
-              currentX !== undefined &&
-              Math.abs(currentX - touchStartXRef.current) > 28
-            ) {
-              touchStartXRef.current = currentX
-              triggerPowerHit()
-            }
-          }}
-          onTouchEnd={() => {
-            touchStartXRef.current = null
-          }}
-          onTouchCancel={() => {
-            touchStartXRef.current = null
-          }}
-          style={{ textAlign: 'center', touchAction: 'none', userSelect: 'none' }}
-        >
-          <div style={{ marginBottom: 10, fontWeight: 700 }}>
-            红蓝大拔河 · 红方 {syncFrame.r} vs 蓝方 {syncFrame.b}
-          </div>
-          <button
-            type="button"
-            disabled={syncFrame.p !== 'running'}
-            onClick={triggerPowerHit}
-            style={{
-              width: '100%',
-              height: 150,
-              borderRadius: 20,
-              fontSize: 24,
-              background: camp === 'red' ? 'var(--accent-red)' : 'var(--accent-blue)',
-              color: '#fff',
-              touchAction: 'none',
-              userSelect: 'none',
-            }}
-          >
-            {syncFrame.p === 'running'
-              ? `狂点或左右滑屏蓄力！(${localCombo})`
-              : '等待主持人吹哨开赛'}
-          </button>
-        </div>
-      )}
-
-      {syncFrame.g === 'barrage_lucky_bag' && (
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ marginBottom: 12 }}>
-            天降福袋雨 · 剩余福袋：{syncFrame.lb} 个
-          </div>
-          <button
-            type="button"
-            disabled={bagCooldown || syncFrame.p !== 'raining' || syncFrame.lb <= 0}
-            onClick={handleGrabBag}
-            style={{
-              width: '100%',
-              height: 130,
-              fontSize: 22,
-              borderRadius: 18,
-              background: 'linear-gradient(135deg, #ef4444, #f59e0b)',
-              color: '#fff',
-            }}
-          >
-            {syncFrame.p === 'raining'
-              ? bagCooldown
-                ? '抢拆中...'
-                : '点击抢拆幸运福袋！'
-              : '发送祝福弹幕参与定格抽锦鲤'}
-          </button>
-          {bagNotice && (
-            <div style={{ marginTop: 10, color: 'var(--accent-gold)', fontWeight: 700 }}>
-              {bagNotice}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   )
 }
