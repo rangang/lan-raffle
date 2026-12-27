@@ -1,4 +1,5 @@
 import type { StageGameState } from '../../types/domain'
+import { CashRushStage, MajorityVoteStage, MosaicRevealStage } from './stage-phase2-games'
 
 interface StageGameArenaProps {
   game: StageGameState
@@ -7,11 +8,23 @@ interface StageGameArenaProps {
 const OPTION_CODES = ['A', 'B', 'C', 'D']
 
 /**
- * 绛红丝绒大屏三大互动游戏舞台（一站到底 / 红蓝能量大拔河 / 星光弹幕墙与福袋雨）
+ * 绛红丝绒大屏六大互动游戏舞台（一站到底 / 红蓝能量大拔河 / 星光弹幕墙与福袋雨 / 疯狂数钞票 / 心有灵犀 / 马赛克大揭秘）
  * @param props 经 rAF 节流合并后的游戏舞台状态
  * @returns 对应游戏的舞台视觉组件
  */
 export function StageGameArena({ game }: StageGameArenaProps) {
+  if (game.active_game === 'cash_rush') {
+    return <CashRushStage game={game} />
+  }
+
+  if (game.active_game === 'majority_vote') {
+    return <MajorityVoteStage game={game} />
+  }
+
+  if (game.active_game === 'mosaic_reveal') {
+    return <MosaicRevealStage game={game} />
+  }
+
   if (game.active_game === 'survivor_quiz') {
     const totalVotes = Object.values(game.option_counts).reduce((acc, n) => acc + n, 0)
 
