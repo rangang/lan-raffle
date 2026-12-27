@@ -116,6 +116,7 @@ def to_winner_admin_view(record: WinRecord, prize: PrizeTier, person: Participan
         prize_tier_id=prize.id,
         prize_name=prize.name,
         reward_desc=prize.reward_desc,
+        prize_image_url=prize.image_url,
         participant_id=person.id,
         lucky_number=person.lucky_number,
         display_name=person.display_name,
@@ -147,6 +148,9 @@ async def create_prize(
     clean_target_group = (
         sanitize_plain_text(payload.target_group) if payload.target_group else ""
     ) or None
+    clean_image_url = (
+        sanitize_plain_text(payload.image_url) if payload.image_url else ""
+    ) or None
 
     active_session = await session_repo.get_or_create_active_session(db)
     entity = await raffle_repo.create_prize_tier(
@@ -160,6 +164,7 @@ async def create_prize(
             allow_repeat_win=payload.allow_repeat_win,
             target_group=clean_target_group,
             visual_theme=payload.visual_theme,
+            image_url=clean_image_url,
             sort_order=payload.sort_order,
         ),
     )
@@ -174,6 +179,7 @@ async def create_prize(
         allow_repeat_win=entity.allow_repeat_win,
         target_group=entity.target_group,
         visual_theme=entity.visual_theme,  # type: ignore[arg-type]
+        image_url=entity.image_url,
         sort_order=entity.sort_order,
     )
 
@@ -195,6 +201,7 @@ async def list_prizes_with_progress(db: AsyncSession, session_id: int) -> List[P
                 allow_repeat_win=item.allow_repeat_win,
                 target_group=item.target_group,
                 visual_theme=item.visual_theme,  # type: ignore[arg-type]
+                image_url=item.image_url,
                 sort_order=item.sort_order,
             )
         )

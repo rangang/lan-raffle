@@ -88,4 +88,5 @@ async def apply_participant_join(
         session_title=session_view.title,
         allow_join=session_view.allow_join,
         require_pin=session_view.has_entry_pin,
+        custom_config=session_view.custom_config,
     )

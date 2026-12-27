@@ -38,6 +38,31 @@ class SessionUpdateRequest(BaseModel):
     preferred_ip: Optional[str] = None
 
 
+class CustomBrandingConfig(BaseModel):
+    """全维度品牌视觉、自定义音频与动态敏感词配置"""
+
+    subtitle: str = Field(
+        default="GALA LAN INTERACTIVE RAFFLE SYSTEM · STAGE LED",
+        max_length=120,
+    )
+    logo_url: Optional[str] = Field(default=None, max_length=255)
+    stage_bg_url: Optional[str] = Field(default=None, max_length=255)
+    stage_bg_opacity: float = Field(default=0.45, ge=0.0, le=0.95)
+    custom_primary_color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    mobile_welcome_text: str = Field(
+        default="免安装直连局域网 · 入池后锁屏熄屏资格永久保留",
+        max_length=120,
+    )
+    qr_guide_text: str = Field(
+        default="连入无外网 Wi-Fi 提示无法上网时，请选择【保持连接】",
+        max_length=120,
+    )
+    bgm_audio_url: Optional[str] = Field(default=None, max_length=255)
+    fanfare_audio_url: Optional[str] = Field(default=None, max_length=255)
+    sfx_audio_url: Optional[str] = Field(default=None, max_length=255)
+    custom_blocked_words: List[str] = Field(default_factory=list)
+
+
 class SessionResponse(BaseModel):
     """活动场次配置响应"""
 
@@ -50,6 +75,7 @@ class SessionResponse(BaseModel):
     expected_capacity: int
     allow_join: bool
     preferred_ip: Optional[str] = None
+    custom_config: CustomBrandingConfig = Field(default_factory=CustomBrandingConfig)
 
 
 class SnapshotRestoreRequest(BaseModel):

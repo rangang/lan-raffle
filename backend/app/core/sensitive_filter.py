@@ -16,6 +16,31 @@ _BLOCKED_KEYWORDS: tuple[str, ...] = (
 
 _HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
 _CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x1f\x7f]")
+# NOTE: 运行时动态扩展词表，随场次自定义配置同步更新
+_custom_blocked_words: list[str] = []
+
+
+def set_custom_blocked_words(words: list[str]) -> None:
+    """
+    设置当前场次动态扩展敏感词表（自动去空与去重）
+    """
+    global _custom_blocked_words
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for raw in words:
+        item = sanitize_plain_text(raw)
+        key = item.lower().replace(" ", "")
+        if key and key not in seen:
+            seen.add(key)
+            cleaned.append(item)
+    _custom_blocked_words = cleaned
+
+
+def get_custom_blocked_words() -> list[str]:
+    """
+    获取当前已生效的动态扩展敏感词表副本
+    """
+    return list(_custom_blocked_words)
 
 
 def sanitize_plain_text(raw: str) -> str:
@@ -29,10 +54,16 @@ def sanitize_plain_text(raw: str) -> str:
 
 def contains_sensitive_word(text: str) -> bool:
     """
-    检测昵称或弹幕是否包含违禁敏感词
+    检测昵称或弹幕是否包含内置或自定义违禁敏感词
     """
     normalized = text.lower().replace(" ", "")
-    return any(word in normalized for word in _BLOCKED_KEYWORDS)
+    if any(word in normalized for word in _BLOCKED_KEYWORDS):
+        return True
+    return any(
+        word.lower().replace(" ", "") in normalized
+        for word in _custom_blocked_words
+        if word.strip()
+    )
 
 
 def mask_identifier(identifier: str) -> str:

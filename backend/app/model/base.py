@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -38,3 +38,26 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessi
     创建异步数据库会话工厂
     """
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def ensure_sqlite_schema_migrations(engine: AsyncEngine) -> None:
+    """
+    无损检测并补充历史本地 SQLite 数据库缺失的新增列，防止版本升级后旧库启动报错
+    """
+    async with engine.begin() as conn:
+        session_cols_res = await conn.execute(text("PRAGMA table_info(event_sessions)"))
+        session_cols = {row[1] for row in session_cols_res.fetchall()}
+        if "custom_config_json" not in session_cols:
+            await conn.execute(
+                text(
+                    "ALTER TABLE event_sessions "
+                    "ADD COLUMN custom_config_json TEXT NOT NULL DEFAULT '{}'"
+                )
+            )
+
+        prize_cols_res = await conn.execute(text("PRAGMA table_info(prize_tiers)"))
+        prize_cols = {row[1] for row in prize_cols_res.fetchall()}
+        if "image_url" not in prize_cols:
+            await conn.execute(
+                text("ALTER TABLE prize_tiers ADD COLUMN image_url VARCHAR(255)")
+            )

@@ -1,6 +1,8 @@
 from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
+from app.schema.session_schema import CustomBrandingConfig
+
 CampType = Literal["red", "blue"]
 ReviewStatusType = Literal["pre_imported", "pending", "approved", "rejected"]
 
@@ -61,3 +63,4 @@ class ParticipantMeResponse(BaseModel):
     session_title: str
     allow_join: bool
     require_pin: bool
+    custom_config: CustomBrandingConfig = Field(default_factory=CustomBrandingConfig)

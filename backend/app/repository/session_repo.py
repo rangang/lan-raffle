@@ -43,3 +43,17 @@ async def update_active_session(
     await db.commit()
     await db.refresh(session_obj)
     return session_obj
+
+
+async def update_custom_config_json(
+    db: AsyncSession,
+    session_obj: EventSession,
+    custom_config_json: str,
+) -> EventSession:
+    """
+    持久化更新场次自定义品牌/音轨/敏感词配置 JSON
+    """
+    session_obj.custom_config_json = custom_config_json
+    await db.commit()
+    await db.refresh(session_obj)
+    return session_obj

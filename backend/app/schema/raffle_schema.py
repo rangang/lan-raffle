@@ -14,6 +14,7 @@ class PrizeTierCreateRequest(BaseModel):
     allow_repeat_win: bool = False
     target_group: Optional[str] = Field(default=None, max_length=32)
     visual_theme: VisualThemeType = "sphere_3d"
+    image_url: Optional[str] = Field(default=None, max_length=255)
     sort_order: int = Field(default=1, ge=1, le=100)
 
 
@@ -29,6 +30,7 @@ class PrizeTierView(BaseModel):
     allow_repeat_win: bool
     target_group: Optional[str]
     visual_theme: VisualThemeType
+    image_url: Optional[str] = None
     sort_order: int
 
 
@@ -61,6 +63,7 @@ class WinnerPublicView(BaseModel):
     prize_tier_id: int
     prize_name: str
     reward_desc: str
+    prize_image_url: Optional[str] = None
     participant_id: int
     lucky_number: str
     display_name: str

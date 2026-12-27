@@ -72,6 +72,7 @@ async def save_snapshot(db: AsyncSession, snapshot_dir: Path, reason: str) -> Pa
                 "expected_capacity": s.expected_capacity,
                 "allow_join": s.allow_join,
                 "preferred_ip": s.preferred_ip,
+                "custom_config_json": s.custom_config_json,
                 "created_at": _format_optional_dt(s.created_at),
             }
             for s in sessions
@@ -104,6 +105,7 @@ async def save_snapshot(db: AsyncSession, snapshot_dir: Path, reason: str) -> Pa
                 "allow_repeat_win": t.allow_repeat_win,
                 "target_group": t.target_group,
                 "visual_theme": t.visual_theme,
+                "image_url": t.image_url,
                 "sort_order": t.sort_order,
             }
             for t in prizes
@@ -184,13 +186,17 @@ async def restore_from_snapshot(db: AsyncSession, snapshot_file: Path) -> None:
 
         # NOTE: 按外键父表到子表的顺序分层插入并 flush，确保启用 PRAGMA foreign_keys=ON 时约束始终满足
         for session_data in payload["sessions"]:
-            db.add(EventSession(**_with_parsed_timestamps(session_data)))
+            parsed_session = _with_parsed_timestamps(session_data)
+            parsed_session.setdefault("custom_config_json", "{}")
+            db.add(EventSession(**parsed_session))
         await db.flush()
 
         for participant_data in payload["participants"]:
             db.add(Participant(**_with_parsed_timestamps(participant_data)))
         for prize_data in payload["prizes"]:
-            db.add(PrizeTier(**prize_data))
+            parsed_prize = dict(prize_data)
+            parsed_prize.setdefault("image_url", None)
+            db.add(PrizeTier(**parsed_prize))
         await db.flush()
 
         for win_data in payload["wins"]:

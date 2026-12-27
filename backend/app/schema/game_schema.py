@@ -33,6 +33,7 @@ class MosaicPuzzlePayload(BaseModel):
 
     prompt: str = Field(default="猜猜大屏上是什么？", min_length=1, max_length=120)
     puzzle_key: str = Field(default="coffee", min_length=1, max_length=64)
+    image_url: Optional[str] = Field(default=None, max_length=255)
     options: List[str] = Field(min_length=2, max_length=4)
     correct_index: int = Field(ge=0, le=3)
     duration_sec: int = Field(default=15, ge=5, le=60)
@@ -123,6 +124,7 @@ class StageGameStateView(BaseModel):
     # 马赛克大揭秘状态
     mosaic_prompt: str = ""
     mosaic_puzzle_key: str = "coffee"
+    mosaic_image_url: Optional[str] = None
     mosaic_options: List[str] = Field(default_factory=list)
     mosaic_progress: float = 0.0
     mosaic_revealed_answer: Optional[int] = None

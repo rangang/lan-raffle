@@ -1,5 +1,5 @@
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Cookie, Depends, File, Header, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import extract_client_host, get_app_settings, get_db
@@ -17,6 +17,7 @@ from app.schema.raffle_schema import (
 from app.schema.session_schema import (
     BenchmarkReport,
     BenchmarkRequest,
+    CustomBrandingConfig,
     SessionResponse,
     SessionUpdateRequest,
     SnapshotRestoreRequest,
@@ -24,6 +25,7 @@ from app.schema.session_schema import (
 from app.service import (
     auth_service,
     loadtest_service,
+    media_service,
     raffle_service,
     report_service,
     roster_service,
@@ -116,6 +118,61 @@ async def update_session_config(
         {"type": "session_updated", "title": updated_view.title, "join_url": join_url}
     )
     return updated_view
+
+
+@router.put("/custom-config", response_model=SessionResponse)
+async def update_custom_branding_config_endpoint(
+    payload: CustomBrandingConfig,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    db: AsyncSession = Depends(get_db),
+    settings: AppSettings = Depends(get_app_settings),
+) -> SessionResponse:
+    """更新自定义品牌视觉、本地音轨与动态敏感词表，并通知大屏热刷新"""
+    try:
+        updated_view = await session_service.update_custom_branding_config(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            payload=payload,
+        )
+    except (PermissionError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+    await request.app.state.broadcast_hub.broadcast_to_stage({"type": "session_updated"})
+    return updated_view
+
+
+@router.post("/media/upload")
+async def upload_local_media_endpoint(
+    request: Request,
+    category: str = Form("image"),
+    file: UploadFile = File(...),
+    lan_host_token: Optional[str] = Cookie(default=None),
+    settings: AppSettings = Depends(get_app_settings),
+) -> Dict[str, str]:
+    """上传离线本地图片/音频资源（先鉴权、再按类别限流读取防内存 DoS）"""
+    client_host = extract_client_host(request)
+    try:
+        auth_service.verify_host_admin(client_host, lan_host_token, settings)
+        max_bytes = media_service.get_max_upload_bytes(category)
+    except (PermissionError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+    # NOTE: 按类别上限多读 1 字节以快速拦截超限大文件，避免打爆内存
+    raw_bytes = await file.read(max_bytes + 1)
+    try:
+        return media_service.save_uploaded_media(
+            settings=settings,
+            client_host=client_host,
+            admin_token=lan_host_token,
+            category=category,
+            filename=file.filename or "",
+            raw_bytes=raw_bytes,
+        )
+    except (PermissionError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
 
 
 @router.post("/roster/import-excel")

@@ -25,6 +25,7 @@ class EventSession(Base):
     expected_capacity: Mapped[int] = mapped_column(Integer, default=200)
     allow_join: Mapped[bool] = mapped_column(Boolean, default=True)
     preferred_ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    custom_config_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 
 
@@ -61,6 +62,7 @@ class PrizeTier(Base):
     allow_repeat_win: Mapped[bool] = mapped_column(Boolean, default=False)
     target_group: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     visual_theme: Mapped[str] = mapped_column(String(32), default="sphere_3d")
+    image_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=1)
 
 

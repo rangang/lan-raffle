@@ -73,6 +73,7 @@ class InMemoryGameEngine:
         # 马赛克大揭秘状态
         self._mosaic_prompt: str = ""
         self._mosaic_puzzle_key: str = "coffee"
+        self._mosaic_image_url: Optional[str] = None
         self._mosaic_options: List[str] = []
         self._mosaic_correct_index: int = 0
         self._mosaic_started_at: float = 0.0
@@ -287,6 +288,11 @@ class InMemoryGameEngine:
             self.phase = "guessing"
             self._mosaic_prompt = sanitize_plain_text(cmd.mosaic_puzzle.prompt)
             self._mosaic_puzzle_key = sanitize_plain_text(cmd.mosaic_puzzle.puzzle_key) or "coffee"
+            self._mosaic_image_url = (
+                sanitize_plain_text(cmd.mosaic_puzzle.image_url)
+                if cmd.mosaic_puzzle.image_url
+                else ""
+            ) or None
             self._mosaic_options = [
                 sanitize_plain_text(opt) for opt in cmd.mosaic_puzzle.options
             ]
@@ -552,6 +558,7 @@ class InMemoryGameEngine:
             majority_top5=majority_board[:5],
             mosaic_prompt=self._mosaic_prompt,
             mosaic_puzzle_key=self._mosaic_puzzle_key,
+            mosaic_image_url=self._mosaic_image_url,
             mosaic_options=self._mosaic_options,
             mosaic_progress=self._compute_mosaic_progress(),
             mosaic_revealed_answer=self._mosaic_revealed_answer,

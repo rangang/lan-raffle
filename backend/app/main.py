@@ -11,9 +11,16 @@ from app.api import admin_router, participant_router, stage_router, ws_gateway
 from app.core.config import AppSettings, get_settings
 from app.core.logger import get_logger
 from app.core.rate_limiter import SlidingWindowRateLimiter
+from app.core.sensitive_filter import set_custom_blocked_words
 from app.core.system_tuning import ensure_high_file_descriptor_limit
-from app.model.base import Base, create_session_factory, create_wal_async_engine
+from app.model.base import (
+    Base,
+    create_session_factory,
+    create_wal_async_engine,
+    ensure_sqlite_schema_migrations,
+)
 import app.model.entities  # noqa: F401
+from app.service import session_service
 from app.service.broadcast_hub import AsymmetricBroadcastHub
 from app.service.game_engine_service import InMemoryGameEngine
 
@@ -58,10 +65,16 @@ def create_app(custom_settings: Optional[AppSettings] = None) -> FastAPI:
         db_engine = create_wal_async_engine(settings.db_path)
         async with db_engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+        await ensure_sqlite_schema_migrations(db_engine)
+
+        session_factory = create_session_factory(db_engine)
+        async with session_factory() as init_db:
+            active_session = await session_service.get_active_session_response(init_db)
+            set_custom_blocked_words(active_session.custom_config.custom_blocked_words)
 
         app_instance.state.settings = settings
         app_instance.state.db_engine = db_engine
-        app_instance.state.session_factory = create_session_factory(db_engine)
+        app_instance.state.session_factory = session_factory
         app_instance.state.broadcast_hub = AsymmetricBroadcastHub()
         app_instance.state.game_engine = InMemoryGameEngine()
         app_instance.state.apply_rate_limiter = SlidingWindowRateLimiter(
@@ -92,6 +105,15 @@ def create_app(custom_settings: Optional[AppSettings] = None) -> FastAPI:
     app.include_router(stage_router.router)
     app.include_router(participant_router.router)
     app.include_router(ws_gateway.router)
+
+    # NOTE: 必须在前端静态根路径 "/" 之前挂载 /media，避免被前端静态路由吞没
+    media_dir = settings.resolved_media_dir
+    media_dir.mkdir(parents=True, exist_ok=True)
+    app.mount(
+        "/media",
+        StaticFiles(directory=str(media_dir)),
+        name="uploaded_media",
+    )
 
     if settings.frontend_dist_dir.exists():
         app.mount(
