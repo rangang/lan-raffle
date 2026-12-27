@@ -3,7 +3,14 @@ export type JoinMode = 'open' | 'whitelist_or_apply' | 'manual_review'
 export type CampType = 'red' | 'blue'
 export type ReviewStatus = 'pre_imported' | 'pending' | 'approved' | 'rejected'
 export type VisualTheme = 'sphere_3d' | 'lucky_wheel'
-export type ActiveGameType = 'idle' | 'survivor_quiz' | 'tug_of_war' | 'barrage_lucky_bag'
+export type ActiveGameType =
+  | 'idle'
+  | 'survivor_quiz'
+  | 'tug_of_war'
+  | 'barrage_lucky_bag'
+  | 'cash_rush'
+  | 'majority_vote'
+  | 'mosaic_reveal'
 
 export interface NetworkInterfaceInfo {
   name: string
@@ -127,6 +134,23 @@ export interface StageGameState {
   frozen_winner?: BarrageItem | null
   remaining_lucky_bags: number
   option_counts: Record<number, number>
+  cash_total: number
+  cash_is_finals: boolean
+  cash_top10: LeaderboardEntry[]
+  cash_finalist_ids: number[]
+  majority_prompt: string
+  majority_options: string[]
+  majority_counts: Record<number, number>
+  majority_winning_option?: number | null
+  majority_outlier_name?: string | null
+  majority_outlier_option?: number | null
+  majority_top5: LeaderboardEntry[]
+  mosaic_prompt: string
+  mosaic_puzzle_key: string
+  mosaic_options: string[]
+  mosaic_progress: number
+  mosaic_revealed_answer?: number | null
+  mosaic_top5: LeaderboardEntry[]
 }
 
 export interface CompactMobileSyncFrame {
@@ -138,6 +162,8 @@ export interface CompactMobileSyncFrame {
   r: number
   b: number
   lb: number
+  ct?: number
+  cf?: number
 }
 
 export interface AdminDashboardPayload {

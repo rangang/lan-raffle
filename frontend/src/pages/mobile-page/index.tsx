@@ -15,6 +15,8 @@ const INITIAL_SYNC_FRAME: CompactMobileSyncFrame = {
   r: 0,
   b: 0,
   lb: 0,
+  ct: 0,
+  cf: 0,
 }
 
 /**
@@ -22,10 +24,18 @@ const INITIAL_SYNC_FRAME: CompactMobileSyncFrame = {
  * @returns 手机端交互页面
  */
 export default function MobilePage() {
-  const { sessionState, loading, errorMsg, refreshMe, submitJoinApplication, appendTicket } =
-    useParticipantSession()
+  const {
+    sessionState,
+    loading,
+    errorMsg,
+    refreshMe,
+    submitJoinApplication,
+    appendTicket,
+    markTicketRedeemed,
+  } = useParticipantSession()
   const [syncFrame, setSyncFrame] = useState<CompactMobileSyncFrame>(INITIAL_SYNC_FRAME)
   const [bagNotice, setBagNotice] = useState<string>('')
+  const [mosaicNotice, setMosaicNotice] = useState<string>('')
 
   useEffect(() => {
     if (syncFrame.g !== 'barrage_lucky_bag') {
@@ -33,19 +43,35 @@ export default function MobilePage() {
     }
   }, [syncFrame.g])
 
+  useEffect(() => {
+    // NOTE: 切离马赛克游戏或开启新一轮抢答时重置上一轮个人得分提示
+    if (syncFrame.g !== 'mosaic_reveal' || syncFrame.p === 'guessing') {
+      setMosaicNotice('')
+    }
+  }, [syncFrame.g, syncFrame.p])
+
   const handleWsMessage = useCallback(
     (payload: Record<string, unknown>) => {
       if (payload.t === 'sync') {
         setSyncFrame(payload as unknown as CompactMobileSyncFrame)
       } else if (payload.type === 'personal_win' && payload.ticket) {
         appendTicket(payload.ticket as ParticipantSelfTicket)
+      } else if (payload.type === 'ticket_redeemed') {
+        markTicketRedeemed(Number(payload.win_record_id))
       } else if (payload.type === 'review_result') {
         void refreshMe()
       } else if (payload.type === 'bag_result') {
         setBagNotice(payload.won ? '恭喜抢到幸运福袋！' : '手慢一步，继续加油！')
+      } else if (payload.type === 'mosaic_result') {
+        const score = Number(payload.score)
+        if (Number.isFinite(score) && score > 0) {
+          setMosaicNotice(`猜对了！本轮斩获 +${score} 分`)
+        } else {
+          setMosaicNotice('很遗憾答错了，继续加油')
+        }
       }
     },
-    [appendTicket, refreshMe],
+    [appendTicket, markTicketRedeemed, refreshMe],
   )
 
   const isJoined = Boolean(sessionState?.joined && sessionState.participant)
@@ -173,6 +199,7 @@ export default function MobilePage() {
             camp={person.camp}
             syncFrame={syncFrame}
             bagNotice={bagNotice}
+            mosaicNotice={mosaicNotice}
             onSendWs={sendJson}
           />
         )}

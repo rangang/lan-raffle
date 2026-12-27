@@ -61,6 +61,24 @@ export function useParticipantSession() {
     })
   }, [])
 
+  /**
+   * 实时响应后端核销单播，原地将对应中奖券状态翻转为已核销
+   * @param winRecordId 中奖记录 ID
+   */
+  const markTicketRedeemed = useCallback((winRecordId: number) => {
+    setSessionState((prev) => {
+      if (!prev) return prev
+      const exists = prev.tickets.some((item) => item.win_record_id === winRecordId)
+      if (!exists) return prev
+      return {
+        ...prev,
+        tickets: prev.tickets.map((item) =>
+          item.win_record_id === winRecordId ? { ...item, status: 'redeemed' } : item,
+        ),
+      }
+    })
+  }, [])
+
   return {
     sessionState,
     loading,
@@ -68,5 +86,6 @@ export function useParticipantSession() {
     refreshMe,
     submitJoinApplication,
     appendTicket,
+    markTicketRedeemed,
   }
 }

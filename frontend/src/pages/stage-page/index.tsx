@@ -30,6 +30,19 @@ const EMPTY_GAME: StageGameState = {
   recent_barrages: [],
   remaining_lucky_bags: 0,
   option_counts: {},
+  cash_total: 0,
+  cash_is_finals: false,
+  cash_top10: [],
+  cash_finalist_ids: [],
+  majority_prompt: '',
+  majority_options: [],
+  majority_counts: {},
+  majority_top5: [],
+  mosaic_prompt: '',
+  mosaic_puzzle_key: 'coffee',
+  mosaic_options: [],
+  mosaic_progress: 0,
+  mosaic_top5: [],
 }
 
 interface StageInitResponse {

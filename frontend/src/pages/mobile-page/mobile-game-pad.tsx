@@ -6,25 +6,40 @@ interface MobileGamePadProps {
   camp: CampType
   syncFrame: CompactMobileSyncFrame
   bagNotice: string
+  mosaicNotice?: string
   onSendWs: (payload: Record<string, unknown>) => void
 }
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D']
+const MAJORITY_OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F']
 const TUG_BATCH_WINDOW_MS = 200
+const CASH_BATCH_WINDOW_MS = 200
+const CASH_SWIPE_THRESHOLD_PX = 26
 const GRAB_BAG_COOLDOWN_MS = 800
 
 /**
- * 手机端现场互动游戏手柄（绛红丝绒视觉 + 无陀螺仪双模触控 + 200ms 拔河聚合 + 800ms 福袋冷却）
- * @param props 阵营、1Hz 同步帧与上行 WebSocket 回调
+ * 手机端现场互动游戏手柄（绛红丝绒视觉 + 无陀螺仪双模触控 + 200ms 拔河/数钞聚合 + 800ms 福袋冷却）
+ * @param props 阵营、1Hz 同步帧、反馈提示与上行 WebSocket 回调
  * @returns 动态切换的游戏操控界面与底部常驻弹幕栏
  */
-export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGamePadProps) {
+export function MobileGamePad({
+  camp,
+  syncFrame,
+  bagNotice,
+  mosaicNotice = '',
+  onSendWs,
+}: MobileGamePadProps) {
   const [selectedQuizIdx, setSelectedQuizIdx] = useState<number | null>(null)
+  const [selectedMajorityIdx, setSelectedMajorityIdx] = useState<number | null>(null)
+  const [selectedMosaicIdx, setSelectedMosaicIdx] = useState<number | null>(null)
   const [localCombo, setLocalCombo] = useState<number>(0)
+  const [localCashCount, setLocalCashCount] = useState<number>(0)
   const [barrageInput, setBarrageInput] = useState<string>('')
   const [bagCooldown, setBagCooldown] = useState<boolean>(false)
   const pendingDeltaRef = useRef<number>(0)
+  const pendingCashRef = useRef<number>(0)
   const touchStartXRef = useRef<number | null>(null)
+  const touchStartYRef = useRef<number | null>(null)
   const bagCooldownTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -36,9 +51,28 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
   }, [syncFrame.g, syncFrame.p, syncFrame.oc])
 
   useEffect(() => {
+    if (syncFrame.g !== 'majority_vote' || syncFrame.p !== 'voting') {
+      setSelectedMajorityIdx(null)
+      return
+    }
+    setSelectedMajorityIdx(null)
+  }, [syncFrame.g, syncFrame.p, syncFrame.oc])
+
+  useEffect(() => {
+    if (syncFrame.g !== 'mosaic_reveal' || syncFrame.p !== 'guessing') {
+      setSelectedMosaicIdx(null)
+      return
+    }
+    setSelectedMosaicIdx(null)
+  }, [syncFrame.g, syncFrame.p, syncFrame.oc])
+
+  useEffect(() => {
     setLocalCombo(0)
+    setLocalCashCount(0)
     pendingDeltaRef.current = 0
+    pendingCashRef.current = 0
     touchStartXRef.current = null
+    touchStartYRef.current = null
   }, [syncFrame.g, syncFrame.p])
 
   useEffect(() => {
@@ -74,12 +108,39 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
     }
   }, [syncFrame.g, syncFrame.p, onSendWs])
 
+  useEffect(() => {
+    if (syncFrame.g !== 'cash_rush' || syncFrame.p !== 'running') {
+      pendingCashRef.current = 0
+      return undefined
+    }
+    // NOTE: 数钞票采用 200ms 微批窗口上报，防止百人高频上滑冲击局域网 WebSocket
+    const timer = window.setInterval(() => {
+      if (pendingCashRef.current > 0) {
+        onSendWs({ type: 'cash_batch', delta: pendingCashRef.current })
+        pendingCashRef.current = 0
+      }
+    }, CASH_BATCH_WINDOW_MS)
+    return () => {
+      window.clearInterval(timer)
+      pendingCashRef.current = 0
+    }
+  }, [syncFrame.g, syncFrame.p, onSendWs])
+
   const triggerPowerHit = useCallback(() => {
     if (syncFrame.p !== 'running') return
     pendingDeltaRef.current += 1
     setLocalCombo((prev) => prev + 1)
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(12)
+    }
+  }, [syncFrame.p])
+
+  const triggerCashCount = useCallback(() => {
+    if (syncFrame.p !== 'running') return
+    pendingCashRef.current += 1
+    setLocalCashCount((prev) => prev + 1)
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(10)
     }
   }, [syncFrame.p])
 
@@ -102,6 +163,9 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
   }
 
   const quizOptionCount = Math.min(OPTION_LABELS.length, Math.max(2, syncFrame.oc))
+  const majorityOptionCount = Math.min(MAJORITY_OPTION_LABELS.length, Math.max(2, syncFrame.oc))
+  const mosaicOptionCount = Math.min(OPTION_LABELS.length, Math.max(2, syncFrame.oc))
+  const isCashFinals = syncFrame.cf === 1
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -274,6 +338,231 @@ export function MobileGamePad({ camp, syncFrame, bagNotice, onSendWs }: MobileGa
             {bagNotice && (
               <div style={{ marginTop: 10, color: 'var(--success)', fontSize: 13, fontWeight: 600 }}>
                 {bagNotice}
+              </div>
+            )}
+          </div>
+        )}
+
+        {syncFrame.g === 'cash_rush' && (
+          <div
+            onTouchStart={(e) => {
+              touchStartYRef.current = e.touches[0]?.clientY ?? null
+            }}
+            onTouchMove={(e) => {
+              const currentY = e.touches[0]?.clientY
+              if (
+                touchStartYRef.current !== null &&
+                currentY !== undefined &&
+                touchStartYRef.current - currentY > CASH_SWIPE_THRESHOLD_PX
+              ) {
+                touchStartYRef.current = currentY
+                triggerCashCount()
+              }
+            }}
+            onTouchEnd={() => {
+              touchStartYRef.current = null
+            }}
+            onTouchCancel={() => {
+              touchStartYRef.current = null
+            }}
+            style={{ textAlign: 'center', touchAction: 'none', userSelect: 'none' }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 12,
+              }}
+            >
+              <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--primary)' }}>
+                <BoltIcon size={16} /> 疯狂数钞票
+              </strong>
+              <span
+                className="pill-badge"
+                style={{
+                  padding: '3px 10px',
+                  fontSize: 11,
+                  color: isCashFinals ? 'var(--primary)' : 'var(--secondary)',
+                  borderColor: isCashFinals
+                    ? 'rgba(243, 198, 182, 0.55)'
+                    : 'var(--outline-variant)',
+                }}
+              >
+                {isCashFinals ? '决赛冲刺轮' : '全员初赛轮'}
+              </span>
+            </div>
+
+            <div
+              className="tnum"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '8px 12px',
+                borderRadius: 10,
+                background: 'var(--surface-low)',
+                border: '1px solid var(--outline-variant)',
+                marginBottom: 12,
+                fontSize: 13,
+              }}
+            >
+              <span style={{ color: 'var(--on-surface-variant)' }}>全场累计总额</span>
+              <strong className="mono" style={{ color: 'var(--primary)', fontSize: 16 }}>
+                {(syncFrame.ct ?? 0).toLocaleString()}
+              </strong>
+            </div>
+
+            <button
+              type="button"
+              disabled={syncFrame.p !== 'running'}
+              onClick={triggerCashCount}
+              style={{
+                width: '100%',
+                height: 184,
+                borderRadius: 20,
+                border: '1px solid rgba(243, 198, 182, 0.55)',
+                background:
+                  'radial-gradient(circle at 50% 35%, rgba(243, 198, 182, 0.28), rgba(38, 15, 22, 0.96))',
+                color: 'var(--on-surface)',
+                touchAction: 'none',
+                userSelect: 'none',
+                cursor: syncFrame.p === 'running' ? 'pointer' : 'not-allowed',
+              }}
+            >
+              <div className="mono" style={{ fontSize: 11, letterSpacing: 2, color: 'var(--primary)' }}>
+                SWIPE UP OR TAP · CASH RUSH
+              </div>
+              <div className="mono tnum" style={{ fontSize: 44, fontWeight: 800, margin: '6px 0' }}>
+                {localCashCount}
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--on-surface-variant)' }}>
+                {syncFrame.p === 'running'
+                  ? '单指向上疾滑或连续点击数钞（200ms 削峰上报）'
+                  : '等待主持人发令开数'}
+              </div>
+            </button>
+          </div>
+        )}
+
+        {syncFrame.g === 'majority_vote' && (
+          <div style={{ touchAction: 'none', userSelect: 'none' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 12,
+              }}
+            >
+              <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--primary)' }}>
+                <BoltIcon size={16} /> 心有灵犀 · 多数派
+              </strong>
+              <span className="mono" style={{ fontSize: 12, color: 'var(--secondary)' }}>
+                {syncFrame.p === 'voting' ? '投票进行中' : '等待揭晓'}
+              </span>
+            </div>
+            {syncFrame.p !== 'voting' ? (
+              <p style={{ color: 'var(--on-surface-variant)', fontSize: 13, padding: '18px 0' }}>
+                请留意大屏题目与统计结果，等待下一轮多数派投票开启...
+              </p>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                {Array.from({ length: majorityOptionCount }).map((_, idx) => {
+                  const label = MAJORITY_OPTION_LABELS[idx]
+                  const active = selectedMajorityIdx === idx
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={selectedMajorityIdx !== null}
+                      onClick={() => {
+                        setSelectedMajorityIdx(idx)
+                        onSendWs({ type: 'majority_vote', option_index: idx })
+                      }}
+                      className={`btn ${active ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{
+                        height: 68,
+                        fontSize: 20,
+                        borderRadius: 14,
+                        touchAction: 'none',
+                        userSelect: 'none',
+                      }}
+                    >
+                      选项 {label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {syncFrame.g === 'mosaic_reveal' && (
+          <div style={{ touchAction: 'none', userSelect: 'none' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 12,
+              }}
+            >
+              <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--primary)' }}>
+                <BoltIcon size={16} /> 马赛克大揭秘
+              </strong>
+              <span className="mono" style={{ fontSize: 12, color: 'var(--secondary)' }}>
+                {syncFrame.p === 'guessing' ? '极速抢答中' : '等待下一题'}
+              </span>
+            </div>
+            {syncFrame.p !== 'guessing' ? (
+              <p style={{ color: 'var(--on-surface-variant)', fontSize: 13, padding: '18px 0' }}>
+                请注视大屏高清揭晓，等待下一张神秘拼图开启...
+              </p>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                {Array.from({ length: mosaicOptionCount }).map((_, idx) => {
+                  const label = OPTION_LABELS[idx]
+                  const active = selectedMosaicIdx === idx
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={selectedMosaicIdx !== null}
+                      onClick={() => {
+                        setSelectedMosaicIdx(idx)
+                        onSendWs({ type: 'mosaic_guess', option_index: idx })
+                      }}
+                      className={`btn ${active ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{
+                        height: 68,
+                        fontSize: 20,
+                        borderRadius: 14,
+                        touchAction: 'none',
+                        userSelect: 'none',
+                      }}
+                    >
+                      选项 {label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+            {mosaicNotice && (
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  background: 'var(--surface-low)',
+                  border: '1px solid var(--outline-variant)',
+                  textAlign: 'center',
+                  color: mosaicNotice.includes('+') ? 'var(--success)' : 'var(--secondary)',
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
+              >
+                {mosaicNotice}
               </div>
             )}
           </div>
