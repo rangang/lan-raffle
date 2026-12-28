@@ -18,6 +18,20 @@ class PrizeTierCreateRequest(BaseModel):
     sort_order: int = Field(default=1, ge=1, le=100)
 
 
+class PrizeTierUpdateRequest(BaseModel):
+    """更新奖项请求（所有字段均可选）"""
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=40)
+    reward_desc: Optional[str] = Field(default=None, max_length=100)
+    total_quota: Optional[int] = Field(default=None, ge=1, le=1000)
+    batch_size: Optional[int] = Field(default=None, ge=1, le=100)
+    allow_repeat_win: Optional[bool] = None
+    target_group: Optional[str] = Field(default=None, max_length=32)
+    visual_theme: Optional[VisualThemeType] = None
+    image_url: Optional[str] = Field(default=None, max_length=255)
+    sort_order: Optional[int] = Field(default=None, ge=1, le=100)
+
+
 class PrizeTierView(BaseModel):
     """奖项状态视图"""
 

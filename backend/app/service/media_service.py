@@ -1,7 +1,8 @@
 import asyncio
+import re
 import secrets
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.config import AppSettings
 from app.core.logger import get_logger
@@ -13,6 +14,8 @@ ALLOWED_IMAGE_EXTENSIONS: frozenset[str] = frozenset(
 ALLOWED_AUDIO_EXTENSIONS: frozenset[str] = frozenset({".mp3", ".wav", ".ogg", ".m4a"})
 MAX_IMAGE_UPLOAD_BYTES: int = 8 * 1024 * 1024
 MAX_AUDIO_UPLOAD_BYTES: int = 20 * 1024 * 1024
+# NOTE: 严格限制可删除媒体文件名字符集，杜绝路径穿越与特殊控制字符
+_SAFE_MEDIA_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 logger = get_logger(__name__)
 
@@ -105,3 +108,87 @@ async def save_uploaded_media(
         "filename": safe_name,
         "category": category,
     }
+
+
+def _scan_media_dir_sync(media_dir: Path) -> List[Dict[str, Any]]:
+    """在工作线程中扫描本地上传目录并按修改时间倒序构建媒体清单"""
+    if not media_dir.exists() or not media_dir.is_dir():
+        return []
+
+    entries: List[Tuple[int, str, Dict[str, Any]]] = []
+    for item in media_dir.iterdir():
+        if not item.is_file():
+            continue
+        ext = item.suffix.lower()
+        if ext in ALLOWED_IMAGE_EXTENSIONS:
+            category = "image"
+        elif ext in ALLOWED_AUDIO_EXTENSIONS:
+            category = "audio"
+        else:
+            continue
+        stat = item.stat()
+        entries.append(
+            (
+                stat.st_mtime_ns,
+                item.name,
+                {
+                    "filename": item.name,
+                    "url": f"/media/{item.name}",
+                    "size_bytes": int(stat.st_size),
+                    "category": category,
+                },
+            )
+        )
+
+    entries.sort(key=lambda pair: (pair[0], pair[1]), reverse=True)
+    return [entry[2] for entry in entries]
+
+
+async def list_uploaded_media(
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    列出当前已上传的离线图片/音频媒体资源（按修改时间倒序）
+    """
+    auth_service.verify_host_admin(client_host, admin_token, settings)
+    items = await asyncio.to_thread(_scan_media_dir_sync, settings.resolved_media_dir)
+    return {"items": items}
+
+
+def _delete_media_file_sync(media_dir: Path, safe_filename: str) -> None:
+    """在工作线程中二次校验真实路径边界并删除目标媒体文件"""
+    resolved_dir = media_dir.resolve()
+    target_path = (media_dir / safe_filename).resolve()
+    if target_path.parent != resolved_dir:
+        raise ValueError("非法媒体文件名")
+    if not target_path.exists() or not target_path.is_file():
+        raise FileNotFoundError("指定的媒体文件不存在")
+    target_path.unlink()
+
+
+async def delete_uploaded_media(
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+    filename: str,
+) -> Dict[str, Any]:
+    """
+    安全删除本地上传目录中的指定媒体文件（拦截路径穿越字符）
+    """
+    auth_service.verify_host_admin(client_host, admin_token, settings)
+
+    if (
+        not filename
+        or "/" in filename
+        or "\\" in filename
+        or ".." in filename
+        or Path(filename).name != filename
+        or not _SAFE_MEDIA_FILENAME_RE.match(filename)
+    ):
+        raise ValueError("非法媒体文件名")
+
+    await asyncio.to_thread(_delete_media_file_sync, settings.resolved_media_dir, filename)
+    logger.info("Uploaded local media deleted: filename=%s", filename)
+    return {"deleted": True, "filename": filename}

@@ -40,6 +40,31 @@ async def next_lucky_number(db: AsyncSession, session_id: int) -> str:
     return f"NO.{max_seq + 1:04d}"
 
 
+async def get_participant(db: AsyncSession, participant_id: int) -> Optional[Participant]:
+    """
+    按主键 ID 查询参与者
+    """
+    res = await db.execute(select(Participant).where(Participant.id == participant_id))
+    return res.scalar_one_or_none()
+
+
+async def find_by_identifier(
+    db: AsyncSession,
+    session_id: int,
+    identifier_code: str,
+) -> Optional[Participant]:
+    """
+    查询同一场次下未被驳回的同标识码参与者，用于手动新增防重校验
+    """
+    stmt = select(Participant).where(
+        Participant.session_id == session_id,
+        Participant.identifier_code == identifier_code,
+        Participant.review_status != "rejected",
+    )
+    res = await db.execute(stmt.limit(1))
+    return res.scalar_one_or_none()
+
+
 async def find_by_token(db: AsyncSession, token: str) -> Optional[Participant]:
     """
     通过手机端 HttpOnly Cookie 令牌查找持久化参与者身份
@@ -95,6 +120,27 @@ async def create_participant(db: AsyncSession, entity: Participant) -> Participa
     await db.commit()
     await db.refresh(entity)
     return entity
+
+
+async def save_participant(db: AsyncSession, entity: Participant) -> Participant:
+    """
+    持久化参与者信息修改
+    """
+    db.add(entity)
+    await db.commit()
+    await db.refresh(entity)
+    return entity
+
+
+async def delete_participant(db: AsyncSession, entity: Participant, commit: bool = True) -> None:
+    """
+    删除参与者记录，支持由调用方与外键清理在同一事务中提交
+    """
+    await db.delete(entity)
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
 
 
 async def list_participants(

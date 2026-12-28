@@ -32,6 +32,39 @@ export function useRaffleController(onStateChanged: () => Promise<void>) {
     [onStateChanged],
   )
 
+  const updatePrize = useCallback(
+    async (
+      prizeId: number,
+      input: {
+        name: string
+        reward_desc: string
+        total_quota: number
+        batch_size: number
+        allow_repeat_win: boolean
+        target_group?: string | null
+        visual_theme: VisualTheme
+        image_url?: string | null
+      },
+    ) => {
+      await requestJson<PrizeTierItem>(`/api/v1/admin/prizes/${prizeId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      })
+      await onStateChanged()
+    },
+    [onStateChanged],
+  )
+
+  const deletePrize = useCallback(
+    async (prizeId: number) => {
+      await requestJson<void>(`/api/v1/admin/prizes/${prizeId}`, {
+        method: 'DELETE',
+      })
+      await onStateChanged()
+    },
+    [onStateChanged],
+  )
+
   const executeDraw = useCallback(
     async (params: {
       prize_tier_id: number
@@ -93,6 +126,8 @@ export function useRaffleController(onStateChanged: () => Promise<void>) {
     drawing,
     lastDrawnWinners,
     createPrize,
+    updatePrize,
+    deletePrize,
     executeDraw,
     forfeitAndRedraw,
     redeemTicketCode,

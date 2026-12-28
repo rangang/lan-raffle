@@ -2,6 +2,7 @@ import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useRaffleController } from '../../hooks/use-raffle-controller'
 import { requestJson, uploadMediaAsset } from '../../services/api-client'
 import type { PrizeTierItem, VisualTheme, WinnerAdmin } from '../../types/domain'
+import { getVisualThemeLabel, getWinnerStatusLabel } from '../../utils/labels'
 
 interface RaffleControlPanelProps {
   prizes: PrizeTierItem[]
@@ -10,6 +11,35 @@ interface RaffleControlPanelProps {
   snapshots: string[]
   mode?: 'raffle' | 'safety'
   onRefresh: () => Promise<void>
+}
+
+interface ParsedQuotaResult {
+  totalQuota: number
+  batchSize: number
+  error: string | null
+}
+
+/**
+ * 校验奖项总名额与单次抽取人数草稿文本：必须为正整数且单次抽取人数不得超过总名额
+ * @param quotaDraft 总名额字符串草稿
+ * @param batchDraft 单次抽取人数字符串草稿
+ * @returns 校验结果与解析后的正整数
+ */
+function validatePrizeQuotaDrafts(quotaDraft: string, batchDraft: string): ParsedQuotaResult {
+  const trimmedQuota = quotaDraft.trim()
+  const trimmedBatch = batchDraft.trim()
+  if (!/^[1-9]\d*$/.test(trimmedQuota)) {
+    return { totalQuota: 0, batchSize: 0, error: '总名额必须为大于 0 的正整数' }
+  }
+  if (!/^[1-9]\d*$/.test(trimmedBatch)) {
+    return { totalQuota: 0, batchSize: 0, error: '单次抽取人数必须为大于 0 的正整数' }
+  }
+  const totalQuota = Number.parseInt(trimmedQuota, 10)
+  const batchSize = Number.parseInt(trimmedBatch, 10)
+  if (batchSize > totalQuota) {
+    return { totalQuota, batchSize, error: '单次抽取人数不能大于奖项总名额' }
+  }
+  return { totalQuota, batchSize, error: null }
 }
 
 /**
@@ -25,24 +55,51 @@ export function RaffleControlPanel({
   mode = 'raffle',
   onRefresh,
 }: RaffleControlPanelProps) {
-  const { drawing, createPrize, executeDraw, forfeitAndRedraw, redeemTicketCode } =
-    useRaffleController(onRefresh)
+  const {
+    drawing,
+    createPrize,
+    updatePrize,
+    deletePrize,
+    executeDraw,
+    forfeitAndRedraw,
+    redeemTicketCode,
+  } = useRaffleController(onRefresh)
   const [prizeName, setPrizeName] = useState<string>('特等奖')
   const [rewardDesc, setRewardDesc] = useState<string>('旗舰笔记本电脑')
-  const [quota, setQuota] = useState<number>(3)
-  const [batchSize, setBatchSize] = useState<number>(1)
+  const [quotaDraft, setQuotaDraft] = useState<string>('3')
+  const [batchSizeDraft, setBatchSizeDraft] = useState<string>('1')
+  const [quotaValidationError, setQuotaValidationError] = useState<string>('')
   const [targetGroup, setTargetGroup] = useState<string>('')
   const [allowRepeatWin, setAllowRepeatWin] = useState<boolean>(false)
   const [prizeImageUrl, setPrizeImageUrl] = useState<string>('')
   const [uploadingPrizeImage, setUploadingPrizeImage] = useState<boolean>(false)
   const [theme, setTheme] = useState<VisualTheme>('sphere_3d')
+
+  // 行内编辑奖项草稿状态
+  const [editingPrizeId, setEditingPrizeId] = useState<number | null>(null)
+  const [editName, setEditName] = useState<string>('')
+  const [editRewardDesc, setEditRewardDesc] = useState<string>('')
+  const [editQuotaDraft, setEditQuotaDraft] = useState<string>('')
+  const [editBatchSizeDraft, setEditBatchSizeDraft] = useState<string>('')
+  const [editValidationError, setEditValidationError] = useState<string>('')
+  const [editTargetGroup, setEditTargetGroup] = useState<string>('')
+  const [editAllowRepeatWin, setEditAllowRepeatWin] = useState<boolean>(false)
+  const [editTheme, setEditTheme] = useState<VisualTheme>('sphere_3d')
+  const [editImageUrl, setEditImageUrl] = useState<string>('')
+  const [uploadingEditImage, setUploadingEditImage] = useState<boolean>(false)
+  const [savingEdit, setSavingEdit] = useState<boolean>(false)
+  const [deletingPrizeId, setDeletingPrizeId] = useState<number | null>(null)
+  const editImageInputRef = useRef<HTMLInputElement | null>(null)
+
   const [requireOnline, setRequireOnline] = useState<boolean>(false)
   const [onlySurvivors, setOnlySurvivors] = useState<boolean>(false)
   const [redeemInput, setRedeemInput] = useState<string>('')
   const [redeemSearch, setRedeemSearch] = useState<string>('')
   const [redeemingCode, setRedeemingCode] = useState<string | null>(null)
+  const [confirmRedeemCode, setConfirmRedeemCode] = useState<string | null>(null)
   const [selectedSnapshot, setSelectedSnapshot] = useState<string>(snapshots[0] || '')
   const [statusNotice, setStatusNotice] = useState<string>('')
+  const [statusIsError, setStatusIsError] = useState<boolean>(false)
   const [restoring, setRestoring] = useState<boolean>(false)
   const [forfeitingId, setForfeitingId] = useState<number | null>(null)
   const prizeImageInputRef = useRef<HTMLInputElement | null>(null)
@@ -112,25 +169,141 @@ export function RaffleControlPanel({
   }
 
   const handleAddPrize = async () => {
-    if (!prizeName.trim()) return
+    if (!prizeName.trim()) {
+      setStatusIsError(true)
+      setStatusNotice('请输入奖项名称')
+      return
+    }
+    const parsed = validatePrizeQuotaDrafts(quotaDraft, batchSizeDraft)
+    if (parsed.error) {
+      setQuotaValidationError(parsed.error)
+      setStatusIsError(true)
+      setStatusNotice(parsed.error)
+      return
+    }
+    setQuotaValidationError('')
+    setStatusIsError(false)
     setStatusNotice('')
     try {
-      const safeQuota = Math.max(1, Math.floor(quota) || 1)
-      const safeBatchSize = Math.max(1, Math.floor(batchSize) || 1)
       await createPrize({
         name: prizeName.trim(),
         reward_desc: rewardDesc.trim(),
-        total_quota: safeQuota,
-        batch_size: safeBatchSize,
+        total_quota: parsed.totalQuota,
+        batch_size: parsed.batchSize,
         allow_repeat_win: allowRepeatWin,
         target_group: targetGroup.trim() || undefined,
         visual_theme: theme,
         image_url: prizeImageUrl || null,
       })
       setPrizeImageUrl('')
+      setStatusIsError(false)
       setStatusNotice(`已新增奖项：${prizeName.trim()}`)
     } catch (err) {
+      setStatusIsError(true)
       setStatusNotice(err instanceof Error ? err.message : '新增奖项失败')
+    }
+  }
+
+  const handleStartEditPrize = (tier: PrizeTierItem) => {
+    setEditingPrizeId(tier.id)
+    setEditName(tier.name)
+    setEditRewardDesc(tier.reward_desc)
+    setEditQuotaDraft(String(tier.total_quota))
+    setEditBatchSizeDraft(String(tier.batch_size))
+    setEditValidationError('')
+    setEditTargetGroup(tier.target_group || '')
+    setEditAllowRepeatWin(tier.allow_repeat_win)
+    setEditTheme(tier.visual_theme)
+    setEditImageUrl(tier.image_url || '')
+  }
+
+  const handleCancelEditPrize = () => {
+    setEditingPrizeId(null)
+    setEditValidationError('')
+  }
+
+  const handleUploadEditPrizeImage = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setUploadingEditImage(true)
+    setStatusIsError(false)
+    setStatusNotice('')
+    try {
+      const uploaded = await uploadMediaAsset(file, 'image')
+      setEditImageUrl(uploaded.url)
+      setStatusNotice(`已上传奖品实物图：${uploaded.filename}`)
+    } catch (err) {
+      setStatusIsError(true)
+      setStatusNotice(err instanceof Error ? err.message : '上传奖品实物图失败')
+    } finally {
+      setUploadingEditImage(false)
+    }
+  }
+
+  const handleSaveEditPrize = async (tier: PrizeTierItem) => {
+    if (savingEdit) return
+    if (!editName.trim()) {
+      setEditValidationError('奖项名称不能为空')
+      return
+    }
+    const parsed = validatePrizeQuotaDrafts(editQuotaDraft, editBatchSizeDraft)
+    if (parsed.error) {
+      setEditValidationError(parsed.error)
+      return
+    }
+    if (parsed.totalQuota < tier.drawn_count) {
+      setEditValidationError(`总名额不能小于已抽出人数（${tier.drawn_count} 人）`)
+      return
+    }
+    setSavingEdit(true)
+    setEditValidationError('')
+    setStatusIsError(false)
+    setStatusNotice('')
+    try {
+      await updatePrize(tier.id, {
+        name: editName.trim(),
+        reward_desc: editRewardDesc.trim(),
+        total_quota: parsed.totalQuota,
+        batch_size: parsed.batchSize,
+        allow_repeat_win: editAllowRepeatWin,
+        target_group: editTargetGroup.trim() || null,
+        visual_theme: editTheme,
+        image_url: editImageUrl || null,
+      })
+      setEditingPrizeId(null)
+      setStatusIsError(false)
+      setStatusNotice(`已保存奖项修改：${editName.trim()}`)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '修改奖项失败'
+      setEditValidationError(message)
+      setStatusIsError(true)
+      setStatusNotice(message)
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  const handleDeletePrize = async (tier: PrizeTierItem) => {
+    if (deletingPrizeId !== null) return
+    if (!window.confirm(`确认删除奖项「${tier.name}」？此操作不可撤销。`)) {
+      return
+    }
+    setDeletingPrizeId(tier.id)
+    setStatusIsError(false)
+    setStatusNotice('')
+    try {
+      await deletePrize(tier.id)
+      if (editingPrizeId === tier.id) {
+        setEditingPrizeId(null)
+      }
+      setStatusIsError(false)
+      setStatusNotice(`已删除奖项：${tier.name}`)
+    } catch (err) {
+      setStatusIsError(true)
+      setStatusNotice(err instanceof Error ? err.message : '删除奖项失败')
+    } finally {
+      setDeletingPrizeId(null)
     }
   }
 
@@ -178,11 +351,14 @@ export function RaffleControlPanel({
     setStatusNotice('')
     try {
       const res = await redeemTicketCode(normalized)
+      setStatusIsError(false)
       setStatusNotice(`核销成功：${res.display_name} (${res.prize_name})，手机端已实时翻转`)
+      setConfirmRedeemCode(null)
       if (clearInput) {
         setRedeemInput('')
       }
     } catch (err) {
+      setStatusIsError(true)
       setStatusNotice(err instanceof Error ? err.message : '核销失败')
     } finally {
       redeemingLockRef.current = false
@@ -349,15 +525,38 @@ export function RaffleControlPanel({
                       </span>
                     </div>
                     {win.status === 'valid' ? (
-                      <button
-                        type="button"
-                        disabled={redeemingCode !== null}
-                        onClick={() => void handleRedeemCode(win.redemption_code, false)}
-                        className="btn btn-primary"
-                        style={{ padding: '4px 12px', fontSize: 12, flexShrink: 0 }}
-                      >
-                        {redeemingCode === win.redemption_code ? '核销中...' : '立即核销'}
-                      </button>
+                      confirmRedeemCode === win.redemption_code ? (
+                        <span style={{ display: 'inline-flex', gap: 6, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            disabled={redeemingCode !== null}
+                            onClick={() => void handleRedeemCode(win.redemption_code, false)}
+                            className="btn btn-danger"
+                            style={{ padding: '4px 10px', fontSize: 12 }}
+                          >
+                            {redeemingCode === win.redemption_code ? '核销中...' : '确认核销?'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={redeemingCode !== null}
+                            onClick={() => setConfirmRedeemCode(null)}
+                            className="btn btn-ghost"
+                            style={{ padding: '4px 8px', fontSize: 12 }}
+                          >
+                            取消
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={redeemingCode !== null}
+                          onClick={() => setConfirmRedeemCode(win.redemption_code)}
+                          className="btn btn-primary"
+                          style={{ padding: '4px 12px', fontSize: 12, flexShrink: 0 }}
+                        >
+                          立即核销
+                        </button>
+                      )
                     ) : (
                       <span
                         style={{
@@ -367,7 +566,7 @@ export function RaffleControlPanel({
                           flexShrink: 0,
                         }}
                       >
-                        已核销
+                        {getWinnerStatusLabel(win.status)}
                       </span>
                     )}
                   </div>
@@ -411,7 +610,9 @@ export function RaffleControlPanel({
         </div>
 
         {statusNotice && (
-          <div style={{ fontSize: 13, color: 'var(--secondary)' }}>{statusNotice}</div>
+          <div style={{ fontSize: 13, color: statusIsError ? 'var(--danger)' : 'var(--secondary)' }}>
+            {statusNotice}
+          </div>
         )}
       </div>
     )
@@ -435,29 +636,49 @@ export function RaffleControlPanel({
           <input value={prizeName} onChange={(e) => setPrizeName(e.target.value)} placeholder="奖项名" />
           <input value={rewardDesc} onChange={(e) => setRewardDesc(e.target.value)} placeholder="奖品描述" />
           <input
-            type="number"
-            min={1}
-            value={quota}
-            onChange={(e) => setQuota(Number(e.target.value) || 1)}
+            type="text"
+            inputMode="numeric"
+            value={quotaDraft}
+            onChange={(e) => {
+              setQuotaDraft(e.target.value)
+              if (quotaValidationError) setQuotaValidationError('')
+            }}
+            onBlur={() => {
+              const parsed = validatePrizeQuotaDrafts(quotaDraft, batchSizeDraft)
+              setQuotaValidationError(parsed.error || '')
+            }}
             title="总名额"
             placeholder="总名额"
           />
           <input
-            type="number"
-            min={1}
-            value={batchSize}
-            onChange={(e) => setBatchSize(Number(e.target.value) || 1)}
+            type="text"
+            inputMode="numeric"
+            value={batchSizeDraft}
+            onChange={(e) => {
+              setBatchSizeDraft(e.target.value)
+              if (quotaValidationError) setQuotaValidationError('')
+            }}
+            onBlur={() => {
+              const parsed = validatePrizeQuotaDrafts(quotaDraft, batchSizeDraft)
+              setQuotaValidationError(parsed.error || '')
+            }}
             title="单次抽取人数"
             placeholder="单次抽"
           />
           <select value={theme} onChange={(e) => setTheme(e.target.value as VisualTheme)}>
-            <option value="sphere_3d">3D 星球</option>
-            <option value="lucky_wheel">大转盘</option>
+            <option value="sphere_3d">{getVisualThemeLabel('sphere_3d')}</option>
+            <option value="lucky_wheel">{getVisualThemeLabel('lucky_wheel')}</option>
           </select>
           <button type="button" onClick={() => void handleAddPrize()} className="btn btn-secondary">
             + 新增
           </button>
         </div>
+
+        {quotaValidationError && (
+          <div style={{ fontSize: 12, color: 'var(--danger)', marginBottom: 10 }}>
+            {quotaValidationError}
+          </div>
+        )}
 
         {/* 进阶参数行：定向分组、允许跨奖叠加、奖品实物图上传 */}
         <div
@@ -553,67 +774,261 @@ export function RaffleControlPanel({
       </div>
 
       {statusNotice && (
-        <div style={{ fontSize: 13, color: 'var(--secondary)' }}>{statusNotice}</div>
+        <div style={{ fontSize: 13, color: statusIsError ? 'var(--danger)' : 'var(--secondary)' }}>
+          {statusNotice}
+        </div>
       )}
 
       {/* 奖项开奖列表 */}
+      <input
+        ref={editImageInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => void handleUploadEditPrizeImage(e)}
+        style={{ display: 'none' }}
+      />
       <div className="velvet-surface" style={{ borderRadius: 14, overflow: 'hidden' }}>
         {prizes.length === 0 ? (
           <div style={{ padding: 24, textAlign: 'center', color: 'var(--on-surface-variant)' }}>
             尚未创建奖项，请在上方添加一等奖/特等奖后即可开奖。
           </div>
         ) : (
-          prizes.map((tier) => (
-            <div
-              key={tier.id}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '14px 16px',
-                borderBottom: '1px solid rgba(74, 35, 45, 0.55)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                {tier.image_url && (
-                  <img
-                    src={tier.image_url}
-                    alt={`${tier.name}奖品图`}
-                    style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 8,
-                      objectFit: 'cover',
-                      border: '1px solid rgba(243, 198, 182, 0.35)',
-                      flexShrink: 0,
-                    }}
-                  />
-                )}
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 15 }}>
-                    {tier.name}{' '}
-                    <span style={{ color: 'var(--on-surface-variant)', fontWeight: 400, fontSize: 13 }}>
-                      {tier.reward_desc}
-                    </span>
+          prizes.map((tier) => {
+            const isEditing = editingPrizeId === tier.id
+            return (
+              <div
+                key={tier.id}
+                style={{
+                  padding: '14px 16px',
+                  borderBottom: '1px solid rgba(74, 35, 45, 0.55)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                    {tier.image_url && (
+                      <img
+                        src={tier.image_url}
+                        alt={`${tier.name}奖品图`}
+                        style={{
+                          width: 44,
+                          height: 44,
+                          borderRadius: 8,
+                          objectFit: 'cover',
+                          border: '1px solid rgba(243, 198, 182, 0.35)',
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: 15 }}>
+                        {tier.name}{' '}
+                        <span style={{ color: 'var(--on-surface-variant)', fontWeight: 400, fontSize: 13 }}>
+                          {tier.reward_desc}
+                        </span>
+                      </div>
+                      <div className="mono" style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 2 }}>
+                        进度 {tier.drawn_count} / {tier.total_quota} · 单次抽 {tier.batch_size} 人 ·{' '}
+                        {getVisualThemeLabel(tier.visual_theme)}
+                        {tier.target_group ? ` · 限分组[${tier.target_group}]` : ''}
+                        {tier.allow_repeat_win ? ' · 可叠加中奖' : ''}
+                      </div>
+                    </div>
                   </div>
-                  <div className="mono" style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 2 }}>
-                    进度 {tier.drawn_count} / {tier.total_quota} · 单次抽 {tier.batch_size} 人 ·{' '}
-                    {tier.visual_theme === 'lucky_wheel' ? '大转盘' : '3D 星球'}
-                    {tier.target_group ? ` · 限分组[${tier.target_group}]` : ''}
-                    {tier.allow_repeat_win ? ' · 可叠加中奖' : ''}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      onClick={() => (isEditing ? handleCancelEditPrize() : handleStartEditPrize(tier))}
+                      className="btn btn-secondary"
+                      style={{ padding: '6px 10px', fontSize: 12 }}
+                    >
+                      {isEditing ? '收起' : '编辑'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingPrizeId !== null}
+                      onClick={() => void handleDeletePrize(tier)}
+                      className="btn btn-danger"
+                      style={{ padding: '6px 10px', fontSize: 12 }}
+                    >
+                      {deletingPrizeId === tier.id ? '删除中...' : '删除'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={drawing || tier.drawn_count >= tier.total_quota}
+                      onClick={() => void handleDraw(tier.id)}
+                      className="btn btn-primary"
+                    >
+                      {tier.drawn_count >= tier.total_quota ? '已抽完' : '立即开奖'}
+                    </button>
                   </div>
                 </div>
+
+                {/* 内联奖项完整字段编辑表单 */}
+                {isEditing && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: 12,
+                      borderRadius: 10,
+                      background: 'rgba(20, 7, 11, 0.55)',
+                      border: '1px solid rgba(243, 198, 182, 0.28)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 1fr 88px 88px 116px',
+                        gap: 8,
+                      }}
+                    >
+                      <input
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        placeholder="奖项名称"
+                      />
+                      <input
+                        value={editRewardDesc}
+                        onChange={(e) => setEditRewardDesc(e.target.value)}
+                        placeholder="奖品描述"
+                      />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={editQuotaDraft}
+                        onChange={(e) => {
+                          setEditQuotaDraft(e.target.value)
+                          if (editValidationError) setEditValidationError('')
+                        }}
+                        onBlur={() => {
+                          const parsed = validatePrizeQuotaDrafts(editQuotaDraft, editBatchSizeDraft)
+                          setEditValidationError(parsed.error || '')
+                        }}
+                        title="总名额"
+                        placeholder="总名额"
+                      />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={editBatchSizeDraft}
+                        onChange={(e) => {
+                          setEditBatchSizeDraft(e.target.value)
+                          if (editValidationError) setEditValidationError('')
+                        }}
+                        onBlur={() => {
+                          const parsed = validatePrizeQuotaDrafts(editQuotaDraft, editBatchSizeDraft)
+                          setEditValidationError(parsed.error || '')
+                        }}
+                        title="单次抽取人数"
+                        placeholder="单次抽"
+                      />
+                      <select
+                        value={editTheme}
+                        onChange={(e) => setEditTheme(e.target.value as VisualTheme)}
+                      >
+                        <option value="sphere_3d">{getVisualThemeLabel('sphere_3d')}</option>
+                        <option value="lucky_wheel">{getVisualThemeLabel('lucky_wheel')}</option>
+                      </select>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 12,
+                        fontSize: 12,
+                      }}
+                    >
+                      <input
+                        value={editTargetGroup}
+                        onChange={(e) => setEditTargetGroup(e.target.value)}
+                        placeholder="分组限制（留空全员池）"
+                        style={{ width: 200, height: 34 }}
+                      />
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--on-surface-variant)' }}>
+                        <input
+                          type="checkbox"
+                          checked={editAllowRepeatWin}
+                          onChange={(e) => setEditAllowRepeatWin(e.target.checked)}
+                        />
+                        允许重复中奖
+                      </label>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+                        {editImageUrl && (
+                          <>
+                            <img
+                              src={editImageUrl}
+                              alt="编辑奖品图预览"
+                              style={{
+                                width: 32,
+                                height: 32,
+                                borderRadius: 6,
+                                objectFit: 'cover',
+                                border: '1px solid rgba(243, 198, 182, 0.4)',
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setEditImageUrl('')}
+                              className="btn btn-ghost"
+                              style={{ padding: '4px 8px', fontSize: 12 }}
+                            >
+                              清除配图
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          disabled={uploadingEditImage}
+                          onClick={() => editImageInputRef.current?.click()}
+                          className="btn btn-secondary"
+                          style={{ padding: '4px 10px', fontSize: 12 }}
+                        >
+                          {uploadingEditImage ? '上传中...' : editImageUrl ? '更换实物图' : '上传实物图'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {editValidationError && (
+                      <div style={{ fontSize: 12, color: 'var(--danger)' }}>{editValidationError}</div>
+                    )}
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                      <button
+                        type="button"
+                        disabled={savingEdit}
+                        onClick={handleCancelEditPrize}
+                        className="btn btn-ghost"
+                        style={{ padding: '5px 12px', fontSize: 12 }}
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingEdit || uploadingEditImage}
+                        onClick={() => void handleSaveEditPrize(tier)}
+                        className="btn btn-primary"
+                        style={{ padding: '5px 14px', fontSize: 12 }}
+                      >
+                        {savingEdit ? '保存中...' : '保存修改'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-              <button
-                type="button"
-                disabled={drawing || tier.drawn_count >= tier.total_quota}
-                onClick={() => void handleDraw(tier.id)}
-                className="btn btn-primary"
-              >
-                {tier.drawn_count >= tier.total_quota ? '已抽完' : '立即开奖'}
-              </button>
-            </div>
-          ))
+            )
+          })
         )}
       </div>
 
@@ -655,7 +1070,7 @@ export function RaffleControlPanel({
                   </button>
                 ) : (
                   <span style={{ fontSize: 12, color: win.status === 'redeemed' ? 'var(--success)' : 'var(--on-surface-variant)' }}>
-                    {win.status === 'redeemed' ? '已核销' : '已作废'}
+                    {getWinnerStatusLabel(win.status)}
                   </span>
                 )}
               </div>

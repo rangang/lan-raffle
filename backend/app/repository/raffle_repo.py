@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import List, Optional, Set, Tuple
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.model.entities import Participant, PrizeTier, WinRecord
@@ -18,6 +18,20 @@ async def get_prize_tier(db: AsyncSession, prize_tier_id: int) -> Optional[Prize
     """按 ID 查询奖项"""
     res = await db.execute(select(PrizeTier).where(PrizeTier.id == prize_tier_id))
     return res.scalar_one_or_none()
+
+
+async def update_prize_tier(db: AsyncSession, prize: PrizeTier) -> PrizeTier:
+    """持久化奖项修改"""
+    db.add(prize)
+    await db.commit()
+    await db.refresh(prize)
+    return prize
+
+
+async def delete_prize_tier(db: AsyncSession, prize: PrizeTier) -> None:
+    """删除未产生中奖记录的奖项"""
+    await db.delete(prize)
+    await db.commit()
 
 
 async def list_prize_tiers(db: AsyncSession, session_id: int) -> List[PrizeTier]:
@@ -56,6 +70,44 @@ async def count_valid_wins_for_tier(db: AsyncSession, prize_tier_id: int) -> int
         )
     )
     return int(res.scalar_one() or 0)
+
+
+async def count_all_wins_for_tier(db: AsyncSession, prize_tier_id: int) -> int:
+    """统计某奖项关联的全部中奖记录数（含有效、已核销与已作废），用于删除前完整性校验"""
+    res = await db.execute(
+        select(func.count(WinRecord.id)).where(WinRecord.prize_tier_id == prize_tier_id)
+    )
+    return int(res.scalar_one() or 0)
+
+
+async def count_active_wins_for_participant(db: AsyncSession, participant_id: int) -> int:
+    """统计指定嘉宾有效或已核销的中奖记录数，防止误删中奖人员"""
+    res = await db.execute(
+        select(func.count(WinRecord.id)).where(
+            WinRecord.participant_id == participant_id,
+            WinRecord.status.in_(("valid", "redeemed")),
+        )
+    )
+    return int(res.scalar_one() or 0)
+
+
+async def delete_forfeited_wins_for_participant(
+    db: AsyncSession,
+    participant_id: int,
+    commit: bool = False,
+) -> int:
+    """清理指定嘉宾名下已作废的中奖记录，保障删除嘉宾时外键引用完整性"""
+    res = await db.execute(
+        delete(WinRecord).where(
+            WinRecord.participant_id == participant_id,
+            WinRecord.status == "forfeited",
+        )
+    )
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
+    return int(res.rowcount or 0)
 
 
 async def save_win_records(

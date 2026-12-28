@@ -1,6 +1,6 @@
 import asyncio
 import secrets
-from typing import List, Optional, Set
+from typing import List, Optional, Set, Tuple
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,7 @@ from app.repository import participant_repo, raffle_repo, session_repo, snapshot
 from app.schema.raffle_schema import (
     ForfeitRedrawRequest,
     PrizeTierCreateRequest,
+    PrizeTierUpdateRequest,
     PrizeTierView,
     RaffleDrawRequest,
     RedeemCodeRequest,
@@ -58,18 +59,31 @@ def _crypto_weighted_sample_without_replacement(
     selected: List[Participant] = []
     remaining = pool
     for _ in range(draw_count):
-        total_weight = sum(max(1, item.weight_bonus) for item in remaining)
-        threshold = _CRYPTO_RNG.randrange(total_weight)
-        cumulative = 0
-        chosen_index = 0
+        # NOTE: 支持 0.1~20.0 浮点权重抽样，使用密码学随机浮点阈值避免整型截断误差
+        total_weight = sum(max(0.1, float(item.weight_bonus)) for item in remaining)
+        threshold = _CRYPTO_RNG.uniform(0.0, total_weight)
+        cumulative = 0.0
+        chosen_index = len(remaining) - 1
         for i, candidate in enumerate(remaining):
-            cumulative += max(1, candidate.weight_bonus)
+            cumulative += max(0.1, float(candidate.weight_bonus))
             if threshold < cumulative:
                 chosen_index = i
                 break
         selected.append(remaining[chosen_index])
         remaining.pop(chosen_index)
     return selected
+
+
+def _validate_prize_image_url(raw_url: Optional[str]) -> Optional[str]:
+    """校验奖品配图路径：非空时仅允许 /media/ 下的本地离线资源，拦截外链与路径穿越"""
+    if raw_url is None:
+        return None
+    cleaned = sanitize_plain_text(raw_url)
+    if not cleaned:
+        return None
+    if not cleaned.startswith("/media/") or ".." in cleaned or "\\" in cleaned:
+        raise ValueError("奖品图片路径非法，仅允许以 /media/ 开头且不含 .. 的本地资源")
+    return cleaned
 
 
 async def _filter_eligible_candidates(
@@ -187,6 +201,122 @@ async def create_prize(
     )
 
 
+async def update_prize(
+    db: AsyncSession,
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+    prize_id: int,
+    payload: PrizeTierUpdateRequest,
+) -> PrizeTierView:
+    """
+    更新指定奖项配置（互斥锁保护下校验已抽人数、单批上限与本地图片路径，更新后自动落盘快照）
+    """
+    auth_service.verify_host_admin(client_host, admin_token, settings)
+    async with _RAFFLE_OP_LOCK:
+        active_session = await session_repo.get_or_create_active_session(db)
+        prize = await raffle_repo.get_prize_tier(db, prize_id)
+        if prize is None or prize.session_id != active_session.id:
+            raise FileNotFoundError("所选奖项不存在")
+
+        drawn_count = await raffle_repo.count_valid_wins_for_tier(db, prize.id)
+        provided_fields = payload.model_fields_set
+
+        new_name = prize.name
+        if "name" in provided_fields and payload.name is not None:
+            cleaned_name = sanitize_plain_text(payload.name)
+            if not cleaned_name:
+                raise ValueError("奖项名称不能为空")
+            new_name = cleaned_name
+
+        new_reward_desc = prize.reward_desc
+        if "reward_desc" in provided_fields and payload.reward_desc is not None:
+            new_reward_desc = sanitize_plain_text(payload.reward_desc)
+
+        new_total_quota = (
+            payload.total_quota
+            if "total_quota" in provided_fields and payload.total_quota is not None
+            else prize.total_quota
+        )
+        new_batch_size = (
+            payload.batch_size
+            if "batch_size" in provided_fields and payload.batch_size is not None
+            else prize.batch_size
+        )
+
+        if new_total_quota < drawn_count:
+            raise ValueError(f"奖项总名额不能小于已抽人数（当前已抽 {drawn_count} 人）")
+        if new_batch_size > new_total_quota:
+            raise ValueError("单次抽取人数不能大于奖项总名额")
+
+        new_image_url = prize.image_url
+        if "image_url" in provided_fields:
+            new_image_url = _validate_prize_image_url(payload.image_url)
+
+        new_target_group = prize.target_group
+        if "target_group" in provided_fields:
+            new_target_group = (
+                sanitize_plain_text(payload.target_group) if payload.target_group else ""
+            ) or None
+
+        prize.name = new_name
+        prize.reward_desc = new_reward_desc
+        prize.total_quota = new_total_quota
+        prize.batch_size = new_batch_size
+        if "allow_repeat_win" in provided_fields and payload.allow_repeat_win is not None:
+            prize.allow_repeat_win = payload.allow_repeat_win
+        prize.target_group = new_target_group
+        if "visual_theme" in provided_fields and payload.visual_theme is not None:
+            prize.visual_theme = payload.visual_theme
+        prize.image_url = new_image_url
+        if "sort_order" in provided_fields and payload.sort_order is not None:
+            prize.sort_order = payload.sort_order
+
+        updated = await raffle_repo.update_prize_tier(db, prize)
+        await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason=f"update_prize_{prize_id}")
+        logger.info("Prize tier updated: prize_id=%s", prize_id)
+        return PrizeTierView(
+            id=updated.id,
+            name=updated.name,
+            reward_desc=updated.reward_desc,
+            total_quota=updated.total_quota,
+            drawn_count=drawn_count,
+            batch_size=updated.batch_size,
+            allow_repeat_win=updated.allow_repeat_win,
+            target_group=updated.target_group,
+            visual_theme=updated.visual_theme,  # type: ignore[arg-type]
+            image_url=updated.image_url,
+            sort_order=updated.sort_order,
+        )
+
+
+async def delete_prize(
+    db: AsyncSession,
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+    prize_id: int,
+) -> None:
+    """
+    删除尚未产生任何中奖记录的奖项（互斥锁保护下防并发开奖竞争）
+    """
+    auth_service.verify_host_admin(client_host, admin_token, settings)
+    async with _RAFFLE_OP_LOCK:
+        active_session = await session_repo.get_or_create_active_session(db)
+        prize = await raffle_repo.get_prize_tier(db, prize_id)
+        if prize is None or prize.session_id != active_session.id:
+            raise FileNotFoundError("所选奖项不存在")
+
+        # NOTE: 只要存在任何关联中奖记录（含有效、已核销或已作废）均禁止直接删除，防止审计链断裂与外键冲突
+        win_count = await raffle_repo.count_all_wins_for_tier(db, prize.id)
+        if win_count > 0:
+            raise ValueError("该奖项已产生中奖记录，不可直接删除")
+
+        await raffle_repo.delete_prize_tier(db, prize)
+        await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason=f"delete_prize_{prize_id}")
+        logger.info("Prize tier deleted: prize_id=%s", prize_id)
+
+
 async def list_prizes_with_progress(db: AsyncSession, session_id: int) -> List[PrizeTierView]:
     """获取奖项列表及当前有效已抽人数"""
     tiers = await raffle_repo.list_prize_tiers(db, session_id)
@@ -295,16 +425,17 @@ async def draw_winners(
         ]
 
 
-async def forfeit_and_redraw(
+async def forfeit_and_redraw_with_origin(
     db: AsyncSession,
     settings: AppSettings,
     client_host: Optional[str],
     admin_token: Optional[str],
     payload: ForfeitRedrawRequest,
     online_participant_ids: Set[int],
-) -> WinnerAdminView:
+) -> Tuple[WinnerAdminView, int]:
     """
-    现场中奖者缺席时在单事务内原子作废原记录（留痕可查）并自动补抽 1 人
+    现场中奖者缺席时在单事务内原子作废原记录（留痕可查）并自动补抽 1 人，
+    同时返回原被弃权中奖者的 participant_id 供路由层推送实时弃权通知
     """
     auth_service.verify_host_admin(client_host, admin_token, settings)
     async with _RAFFLE_OP_LOCK:
@@ -333,6 +464,7 @@ async def forfeit_and_redraw(
         session_id: int = active_session.id
         prize_id: int = prize.id
         forfeited_record_id: int = record.id
+        original_participant_id: int = record.participant_id
         replacement_participant_id: int = replacement_person.id
         saved_replacement: Optional[WinRecord] = None
         had_rollback = False
@@ -380,7 +512,32 @@ async def forfeit_and_redraw(
             saved_replacement.id,
             prize_id,
         )
-        return to_winner_admin_view(saved_replacement, prize, replacement_person)
+        return (
+            to_winner_admin_view(saved_replacement, prize, replacement_person),
+            original_participant_id,
+        )
+
+
+async def forfeit_and_redraw(
+    db: AsyncSession,
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+    payload: ForfeitRedrawRequest,
+    online_participant_ids: Set[int],
+) -> WinnerAdminView:
+    """
+    现场中奖者缺席时在单事务内原子作废原记录（留痕可查）并自动补抽 1 人
+    """
+    replacement, _ = await forfeit_and_redraw_with_origin(
+        db=db,
+        settings=settings,
+        client_host=client_host,
+        admin_token=admin_token,
+        payload=payload,
+        online_participant_ids=online_participant_ids,
+    )
+    return replacement
 
 
 async def redeem_winner_code(

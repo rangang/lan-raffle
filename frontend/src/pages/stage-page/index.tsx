@@ -135,6 +135,19 @@ export default function StagePage() {
   }, [spotlightWinners, playFanfare])
 
   useEffect(() => {
+    // NOTE: 主持人按下 Esc 键时快捷关闭当前中奖名单浮层，方便快速回到星河主舞台
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && spotlightWinners.length > 0) {
+        setSpotlightWinners([])
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [spotlightWinners.length])
+
+  useEffect(() => {
     if (prevActiveGameRef.current === null) {
       prevActiveGameRef.current = gameState.active_game
       return

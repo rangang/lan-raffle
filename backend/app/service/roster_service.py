@@ -13,10 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import AppSettings
 from app.core.sensitive_filter import contains_sensitive_word, mask_identifier, sanitize_plain_text
 from app.model.entities import Participant
-from app.repository import participant_repo, session_repo, snapshot_repo
+from app.repository import participant_repo, raffle_repo, session_repo, snapshot_repo
 from app.schema.participant_schema import (
+    ParticipantAdminUpdateRequest,
     ParticipantAdminView,
     ParticipantApplyRequest,
+    ParticipantManualAddRequest,
     ParticipantPublicView,
     RosterReviewRequest,
 )
@@ -294,3 +296,144 @@ async def review_applications(
     )
     await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason="roster_review")
     return updated
+
+
+async def manual_add_participant(
+    db: AsyncSession,
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+    payload: ParticipantManualAddRequest,
+    online_ids: Set[int],
+) -> ParticipantAdminView:
+    """
+    导播控制台手动新增现场嘉宾（含敏感词校验、标识码防重、自动编号与容灾快照）
+    """
+    auth_service.verify_host_admin(client_host, admin_token, settings)
+
+    clean_name = sanitize_plain_text(payload.display_name)
+    clean_group = sanitize_plain_text(payload.group_name) or "现场嘉宾"
+    clean_identifier = sanitize_plain_text(payload.identifier)
+
+    if not clean_name:
+        raise ValueError("请输入有效的姓名或昵称")
+    if contains_sensitive_word(clean_name) or contains_sensitive_word(clean_group):
+        raise ValueError("输入包含不当词汇，请修改后重新提交")
+
+    async with _ROSTER_WRITE_LOCK:
+        active_session = await session_repo.get_or_create_active_session(db)
+        if clean_identifier:
+            existing = await participant_repo.find_by_identifier(
+                db,
+                session_id=active_session.id,
+                identifier_code=clean_identifier,
+            )
+            if existing is not None:
+                raise ValueError("该标识码已存在于当前名单中，请勿重复添加")
+
+        if payload.camp is not None:
+            assigned_camp = payload.camp
+        else:
+            red_count, blue_count = await participant_repo.count_camps(db, active_session.id)
+            assigned_camp = _choose_balanced_camp(red_count, blue_count)
+
+        lucky_no = await participant_repo.next_lucky_number(db, active_session.id)
+        created = await participant_repo.create_participant(
+            db,
+            Participant(
+                session_id=active_session.id,
+                lucky_number=lucky_no,
+                display_name=clean_name[:32],
+                group_name=clean_group[:32],
+                identifier_code=clean_identifier[:64],
+                camp=assigned_camp,
+                source="manual",
+                review_status="approved",
+                weight_bonus=payload.weight_bonus,
+            ),
+        )
+
+    await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason="roster_manual_add")
+    return to_admin_view(created, online_ids)
+
+
+async def update_participant(
+    db: AsyncSession,
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+    participant_id: int,
+    payload: ParticipantAdminUpdateRequest,
+    online_ids: Set[int],
+) -> ParticipantAdminView:
+    """
+    导播控制台编辑嘉宾姓名、分组、阵营或抽奖权重
+    """
+    auth_service.verify_host_admin(client_host, admin_token, settings)
+    provided_fields = payload.model_fields_set
+
+    async with _ROSTER_WRITE_LOCK:
+        active_session = await session_repo.get_or_create_active_session(db)
+        entity = await participant_repo.get_participant(db, participant_id)
+        if entity is None or entity.session_id != active_session.id:
+            raise FileNotFoundError("嘉宾不存在")
+
+        if "display_name" in provided_fields and payload.display_name is not None:
+            clean_name = sanitize_plain_text(payload.display_name)
+            if not clean_name:
+                raise ValueError("请输入有效的姓名或昵称")
+            if contains_sensitive_word(clean_name):
+                raise ValueError("输入包含不当词汇，请修改后重新提交")
+            entity.display_name = clean_name[:32]
+
+        if "group_name" in provided_fields and payload.group_name is not None:
+            clean_group = sanitize_plain_text(payload.group_name)
+            if not clean_group:
+                raise ValueError("分组名称不能为空")
+            if contains_sensitive_word(clean_group):
+                raise ValueError("输入包含不当词汇，请修改后重新提交")
+            entity.group_name = clean_group[:32]
+
+        if "camp" in provided_fields and payload.camp is not None:
+            entity.camp = payload.camp
+
+        if "weight_bonus" in provided_fields and payload.weight_bonus is not None:
+            entity.weight_bonus = payload.weight_bonus
+
+        updated = await participant_repo.save_participant(db, entity)
+
+    await snapshot_repo.save_snapshot(
+        db, settings.snapshot_dir, reason=f"roster_update_{participant_id}"
+    )
+    return to_admin_view(updated, online_ids)
+
+
+async def delete_participant(
+    db: AsyncSession,
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+    participant_id: int,
+) -> None:
+    """
+    从名单中踢出并删除指定嘉宾（若已有有效或已核销中奖记录则拒绝，防止中奖审计异常）
+    """
+    auth_service.verify_host_admin(client_host, admin_token, settings)
+
+    async with _ROSTER_WRITE_LOCK:
+        active_session = await session_repo.get_or_create_active_session(db)
+        entity = await participant_repo.get_participant(db, participant_id)
+        if entity is None or entity.session_id != active_session.id:
+            raise FileNotFoundError("嘉宾不存在")
+
+        active_win_count = await raffle_repo.count_active_wins_for_participant(db, entity.id)
+        if active_win_count > 0:
+            raise ValueError("该嘉宾已有中奖记录，请先弃权或保留名单")
+
+        # NOTE: 同事务先清理已作废的历史中奖记录再删除嘉宾，保障外键完整性
+        await raffle_repo.delete_forfeited_wins_for_participant(db, entity.id, commit=False)
+        await participant_repo.delete_participant(db, entity, commit=True)
+
+    await snapshot_repo.save_snapshot(
+        db, settings.snapshot_dir, reason=f"roster_delete_{participant_id}"
+    )

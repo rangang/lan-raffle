@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.model.base import Base
@@ -47,7 +47,7 @@ class Participant(Base):
     source: Mapped[str] = mapped_column(String(24), default="applied")
     review_status: Mapped[str] = mapped_column(String(24), default="approved", index=True)
     session_token: Mapped[Optional[str]] = mapped_column(String(96), unique=True, nullable=True, index=True)
-    weight_bonus: Mapped[int] = mapped_column(Integer, default=1)
+    weight_bonus: Mapped[float] = mapped_column(Float, default=1.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 
 

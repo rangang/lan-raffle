@@ -7,15 +7,13 @@ interface WinTicketModalProps {
 }
 
 /**
- * 展示个人中奖结果及带金属流光与实时跳动防伪时钟的 6 位核销凭证（还原 Stitch Mobile Pass 质感）
- * @param props 个人中奖凭证列表
- * @returns 中奖核销卡片列表
+ * 独立动态防伪时钟子组件，将 110ms 高频重绘隔离在文本节点内部，避免整张奖券列表反复渲染
+ * @returns 实时跳动的毫秒级防伪时间戳
  */
-export function WinTicketModal({ tickets }: WinTicketModalProps) {
+function LiveAntiFakeClock() {
   const [clockText, setClockText] = useState<string>('')
 
   useEffect(() => {
-    if (tickets.length === 0) return undefined
     const update = () => {
       const now = new Date()
       const hhmmss = now.toLocaleTimeString('zh-CN', { hour12: false })
@@ -25,8 +23,31 @@ export function WinTicketModal({ tickets }: WinTicketModalProps) {
     update()
     const timer = window.setInterval(update, 110)
     return () => window.clearInterval(timer)
-  }, [tickets.length])
+  }, [])
 
+  return (
+    <div
+      className="mono"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        fontSize: 11,
+        color: 'var(--on-surface-variant)',
+      }}
+    >
+      <span className="live-dot" style={{ width: 6, height: 6 }} />
+      <span>{clockText || '校验中'} · 动态防伪校验中</span>
+    </div>
+  )
+}
+
+/**
+ * 展示个人中奖结果及带金属流光与实时跳动防伪时钟的 6 位核销凭证（还原 Stitch Mobile Pass 质感）
+ * @param props 个人中奖凭证列表
+ * @returns 中奖核销卡片列表
+ */
+export function WinTicketModal({ tickets }: WinTicketModalProps) {
   if (tickets.length === 0) {
     return null
   }
@@ -102,19 +123,7 @@ export function WinTicketModal({ tickets }: WinTicketModalProps) {
             >
               {ticket.redemption_code}
             </div>
-            <div
-              className="mono"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                fontSize: 11,
-                color: 'var(--on-surface-variant)',
-              }}
-            >
-              <span className="live-dot" style={{ width: 6, height: 6 }} />
-              <span>{clockText || '校验中'} · 动态防伪校验中</span>
-            </div>
+            <LiveAntiFakeClock />
           </div>
 
           <div

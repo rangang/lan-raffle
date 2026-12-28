@@ -67,6 +67,20 @@ class AsymmetricBroadcastHub:
             if not conns:
                 self._participant_sockets.pop(participant_id, None)
 
+    async def disconnect_participant(
+        self,
+        participant_id: int,
+        code: int = 4403,
+        reason: str = "access_revoked",
+    ) -> None:
+        """
+        主动踢断并移除指定参与者的全部活跃 WebSocket 连接（用于审核驳回或导播踢出名单）
+        """
+        conns = list(self._participant_sockets.pop(participant_id, ()))
+        for ws in conns:
+            with suppress(WebSocketDisconnect, RuntimeError, OSError):
+                await ws.close(code=code, reason=reason)
+
     async def broadcast_to_stage(self, payload: Dict[str, Any]) -> None:
         """向大屏推送高帧率渲染消息"""
         if not self._stage_sockets:
@@ -122,6 +136,10 @@ class AsymmetricBroadcastHub:
             ),
             return_exceptions=True,
         )
+
+    async def send_to_participant(self, participant_id: int, payload: Dict[str, Any]) -> None:
+        """单播消息给指定参与者（unicast_to_participant 的语义别名）"""
+        await self.unicast_to_participant(participant_id, payload)
 
     async def _send_text_fanout(
         self,

@@ -553,10 +553,14 @@ export function Sphere3dCanvas({
               zIndex: 2,
               display: 'flex',
               flexWrap: 'wrap',
-              gap: 22,
+              gap: spotlightWinners.length > 8 ? 14 : 22,
               justifyContent: 'center',
+              alignContent: 'flex-start',
               maxWidth: 1120,
-              marginBottom: 28,
+              maxHeight: '72vh',
+              overflowY: 'auto',
+              padding: '6px 12px',
+              marginBottom: 24,
             }}
           >
             {spotlightWinners.map((win) => (
@@ -564,8 +568,8 @@ export function Sphere3dCanvas({
                 key={win.win_record_id}
                 className="winner-plaque-card velvet-rim-card"
                 style={{
-                  minWidth: 268,
-                  padding: '28px 30px',
+                  minWidth: spotlightWinners.length > 8 ? 208 : 268,
+                  padding: spotlightWinners.length > 8 ? '18px 20px' : '28px 30px',
                   borderRadius: 20,
                   textAlign: 'center',
                   borderColor: 'var(--border-subtle)',
@@ -580,12 +584,19 @@ export function Sphere3dCanvas({
                     background: 'var(--secondary-container)',
                     color: 'var(--on-secondary-container)',
                     fontSize: 12,
-                    marginBottom: 12,
+                    marginBottom: 10,
                   }}
                 >
                   {win.lucky_number}
                 </div>
-                <div style={{ fontSize: 36, fontWeight: 800, marginBottom: 8, letterSpacing: 1 }}>
+                <div
+                  style={{
+                    fontSize: spotlightWinners.length > 8 ? 26 : 36,
+                    fontWeight: 800,
+                    marginBottom: 6,
+                    letterSpacing: 1,
+                  }}
+                >
                   {win.display_name}
                 </div>
                 <div style={{ fontSize: 14, color: 'var(--on-surface-variant)' }}>

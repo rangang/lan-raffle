@@ -23,6 +23,25 @@ class RosterReviewRequest(BaseModel):
     approve: bool
 
 
+class ParticipantManualAddRequest(BaseModel):
+    """控制台手动新增现场嘉宾请求"""
+
+    display_name: str = Field(min_length=1, max_length=32)
+    identifier: str = Field(default="", max_length=64)
+    group_name: str = Field(default="现场嘉宾", min_length=1, max_length=32)
+    camp: Optional[CampType] = None
+    weight_bonus: float = Field(default=1.0, ge=0.1, le=20.0)
+
+
+class ParticipantAdminUpdateRequest(BaseModel):
+    """控制台编辑嘉宾信息请求"""
+
+    display_name: Optional[str] = Field(default=None, min_length=1, max_length=32)
+    group_name: Optional[str] = Field(default=None, min_length=1, max_length=32)
+    camp: Optional[CampType] = None
+    weight_bonus: Optional[float] = Field(default=None, ge=0.1, le=20.0)
+
+
 class ParticipantPublicView(BaseModel):
     """大屏与公开广播脱敏后的参与者视图"""
 
@@ -33,7 +52,7 @@ class ParticipantPublicView(BaseModel):
     masked_identifier: str
     camp: CampType
     review_status: ReviewStatusType
-    weight_bonus: int
+    weight_bonus: float
     is_online: bool = False
 
 

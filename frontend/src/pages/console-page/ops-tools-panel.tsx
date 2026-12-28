@@ -1,4 +1,4 @@
-import { type ChangeEvent, useEffect, useRef, useState } from 'react'
+import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { useStageAudio } from '../../hooks/use-stage-audio'
 import { requestJson, uploadMediaAsset } from '../../services/api-client'
 import type { BenchmarkReport, CustomBrandingConfig } from '../../types/domain'
@@ -9,8 +9,52 @@ import {
   type ThemeSkin,
 } from '../../utils/theme-skin'
 
+interface MediaListItem {
+  filename: string
+  category: 'image' | 'audio'
+  sizeBytes: number
+  url: string
+}
+
+interface RawMediaListItem {
+  filename: string
+  category?: string
+  media_type?: string
+  type?: string
+  size_bytes?: number
+  size?: number
+  url?: string
+}
+
+/**
+ * 格式化文件字节数为易读的 KB / MB 文本
+ * @param bytes 文件字节数
+ * @returns 格式化后的大小字符串
+ */
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+/**
+ * 判断媒体条目分类（图片或音频）
+ * @param raw 后端返回的媒体记录
+ * @returns 归一化后的分类
+ */
+function resolveMediaCategory(raw: RawMediaListItem): 'image' | 'audio' {
+  const hint = (raw.category || raw.media_type || raw.type || '').toLowerCase()
+  if (hint.includes('audio')) return 'audio'
+  if (hint.includes('image')) return 'image'
+  const lowerName = raw.filename.toLowerCase()
+  if (/\.(mp3|wav|ogg|m4a|aac|flac)$/.test(lowerName)) return 'audio'
+  return 'image'
+}
+
 interface OpsToolsPanelProps {
   customConfig?: CustomBrandingConfig
+  isActive?: boolean
   onRefresh: () => Promise<void>
 }
 
@@ -77,7 +121,7 @@ function extractMediaFileName(url?: string | null): string {
  * @param props 当前场次自定义配置与刷新回调
  * @returns 运维与自定义工作台面板
  */
-export function OpsToolsPanel({ customConfig, onRefresh }: OpsToolsPanelProps) {
+export function OpsToolsPanel({ customConfig, isActive = true, onRefresh }: OpsToolsPanelProps) {
   const [currentSkin, setCurrentSkin] = useState<ThemeSkin>(() => loadSavedThemeSkin())
 
   // 全维度自定义表单状态
@@ -122,7 +166,12 @@ export function OpsToolsPanel({ customConfig, onRefresh }: OpsToolsPanelProps) {
   const sfxInputRef = useRef<HTMLInputElement | null>(null)
   const syncedConfigKeyRef = useRef<string>('')
 
-  // 压测与报表导出状态
+  // 压测、媒体清理与报表导出状态
+  const [mediaList, setMediaList] = useState<MediaListItem[]>([])
+  const [mediaLoading, setMediaLoading] = useState<boolean>(false)
+  const [mediaNotice, setMediaNotice] = useState<string>('')
+  const [mediaError, setMediaError] = useState<string>('')
+  const [deletingMediaName, setDeletingMediaName] = useState<string | null>(null)
   const [virtualUsers, setVirtualUsers] = useState<number>(1000)
   const [benchmarkLoading, setBenchmarkLoading] = useState<boolean>(false)
   const [benchmarkError, setBenchmarkError] = useState<string>('')
@@ -169,6 +218,56 @@ export function OpsToolsPanel({ customConfig, onRefresh }: OpsToolsPanelProps) {
     setBlockedWordsInput((customConfig.custom_blocked_words ?? []).join(', '))
   }, [customConfig])
 
+  const loadMediaList = useCallback(async () => {
+    setMediaLoading(true)
+    setMediaError('')
+    try {
+      const res = await requestJson<
+        RawMediaListItem[] | { items?: RawMediaListItem[]; files?: RawMediaListItem[] }
+      >('/api/v1/admin/media/list')
+      const rawItems = Array.isArray(res) ? res : (res.items ?? res.files ?? [])
+      setMediaList(
+        rawItems.map((item) => ({
+          filename: item.filename,
+          category: resolveMediaCategory(item),
+          sizeBytes: Number(item.size_bytes ?? item.size ?? 0),
+          url: item.url || `/media/${encodeURIComponent(item.filename)}`,
+        })),
+      )
+    } catch (err) {
+      setMediaError(err instanceof Error ? err.message : '拉取已上传媒体列表失败')
+    } finally {
+      setMediaLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (isActive) {
+      void loadMediaList()
+    }
+  }, [isActive, loadMediaList])
+
+  const handleDeleteMedia = async (item: MediaListItem) => {
+    if (deletingMediaName !== null) return
+    if (!window.confirm(`确认删除已上传的媒体文件「${item.filename}」？若正在被配置引用请先替换。`)) {
+      return
+    }
+    setDeletingMediaName(item.filename)
+    setMediaNotice('')
+    setMediaError('')
+    try {
+      await requestJson(`/api/v1/admin/media/${encodeURIComponent(item.filename)}`, {
+        method: 'DELETE',
+      })
+      setMediaNotice(`已删除媒体文件：${item.filename}`)
+      await loadMediaList()
+    } catch (err) {
+      setMediaError(err instanceof Error ? err.message : '删除媒体文件失败')
+    } finally {
+      setDeletingMediaName(null)
+    }
+  }
+
   useEffect(() => {
     return subscribeThemeSkinSync((skin) => {
       setCurrentSkin(skin)
@@ -199,6 +298,7 @@ export function OpsToolsPanel({ customConfig, onRefresh }: OpsToolsPanelProps) {
       else if (slot === 'fanfare') setFanfareAudioUrl(uploaded.url)
       else if (slot === 'sfx') setSfxAudioUrl(uploaded.url)
       setCustomNotice(`已上传 ${uploaded.filename}，点击底部「保存全部自定义」后立即同步至大屏与手机端`)
+      void loadMediaList()
     } catch (err) {
       setCustomError(err instanceof Error ? err.message : '上传自定义媒体资源失败')
     } finally {
@@ -827,11 +927,126 @@ export function OpsToolsPanel({ customConfig, onRefresh }: OpsToolsPanelProps) {
         </div>
       </section>
 
-      {/* 区块 2：三套盛典主题皮肤一键切换 */}
+      {/* 区块 2：已上传媒体管理 */}
       <section className="velvet-surface" style={{ padding: 18, borderRadius: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div>
-            <h3 style={{ fontSize: 15, fontWeight: 700 }}>2. 盛典主题皮肤包一键切换</h3>
+            <h3 style={{ fontSize: 15, fontWeight: 700 }}>2. 已上传媒体管理</h3>
+            <p style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 2 }}>
+              查看本机离线媒体目录中的全部图片与音频资源，支持在线预览与一键清理冗余文件
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={mediaLoading}
+            onClick={() => void loadMediaList()}
+            className="btn btn-secondary"
+            style={{ padding: '6px 12px', fontSize: 12 }}
+          >
+            {mediaLoading ? '刷新中...' : '刷新列表'}
+          </button>
+        </div>
+
+        {mediaError && (
+          <div style={{ fontSize: 12, color: 'var(--danger)', marginBottom: 8 }}>{mediaError}</div>
+        )}
+        {mediaNotice && (
+          <div style={{ fontSize: 12, color: 'var(--secondary)', marginBottom: 8 }}>{mediaNotice}</div>
+        )}
+
+        {mediaList.length === 0 ? (
+          <div style={{ fontSize: 12, color: 'var(--on-surface-variant)', padding: '10px 0' }}>
+            {mediaLoading ? '正在加载已上传媒体...' : '当前暂无已上传的本地媒体文件'}
+          </div>
+        ) : (
+          <div style={{ maxHeight: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {mediaList.map((item) => (
+              <div
+                key={item.filename}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '8px 10px',
+                  borderRadius: 10,
+                  background: 'rgba(20, 7, 11, 0.45)',
+                  border: '1px solid rgba(74, 35, 45, 0.5)',
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+                  {item.category === 'image' ? (
+                    <img
+                      src={item.url}
+                      alt={item.filename}
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 6,
+                        objectFit: 'cover',
+                        border: '1px solid rgba(243, 198, 182, 0.35)',
+                        flexShrink: 0,
+                      }}
+                    />
+                  ) : (
+                    <span
+                      className="pill-badge"
+                      style={{ padding: '2px 8px', fontSize: 11, flexShrink: 0 }}
+                    >
+                      音频
+                    </span>
+                  )}
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      className="mono"
+                      style={{
+                        fontWeight: 600,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={item.filename}
+                    >
+                      {item.filename}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>
+                      {item.category === 'image' ? '图片' : '音频'} ·{' '}
+                      <span className="mono">{formatFileSize(item.sizeBytes)}</span>
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-ghost"
+                    style={{ padding: '4px 10px', fontSize: 12, textDecoration: 'none' }}
+                  >
+                    预览
+                  </a>
+                  <button
+                    type="button"
+                    disabled={deletingMediaName !== null}
+                    onClick={() => void handleDeleteMedia(item)}
+                    className="btn btn-danger"
+                    style={{ padding: '4px 10px', fontSize: 12 }}
+                  >
+                    {deletingMediaName === item.filename ? '删除中...' : '删除'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 区块 3：三套盛典主题皮肤一键切换 */}
+      <section className="velvet-surface" style={{ padding: 18, borderRadius: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <div>
+            <h3 style={{ fontSize: 15, fontWeight: 700 }}>3. 盛典主题皮肤包一键切换</h3>
             <p style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 2 }}>
               点击切换后立即写入本机偏好，同机打开的大屏窗口无需刷新实时同步换肤
             </p>
@@ -895,11 +1110,11 @@ export function OpsToolsPanel({ customConfig, onRefresh }: OpsToolsPanelProps) {
         </div>
       </section>
 
-      {/* 区块 3：分轨舞台音效试听与音量控台 */}
+      {/* 区块 4：分轨舞台音效试听与音量控台 */}
       <section className="velvet-surface" style={{ padding: 18, borderRadius: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <div>
-            <h3 style={{ fontSize: 15, fontWeight: 700 }}>3. 分轨舞台音效试听与音量控台</h3>
+            <h3 style={{ fontSize: 15, fontWeight: 700 }}>4. 分轨舞台音效试听与音量控台</h3>
             <p style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 2 }}>
               优先播放上方已上传的自定义音轨，未配置时自动无缝回退纯离线 Web Audio 合成音效
             </p>
@@ -981,11 +1196,11 @@ export function OpsToolsPanel({ customConfig, onRefresh }: OpsToolsPanelProps) {
         </div>
       </section>
 
-      {/* 区块 4：内置 1,000 虚拟观众协程压测器 */}
+      {/* 区块 5：内置 1,000 虚拟观众协程压测器 */}
       <section className="velvet-surface" style={{ padding: 18, borderRadius: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div>
-            <h3 style={{ fontSize: 15, fontWeight: 700 }}>4. 内置 1,000 虚拟观众协程压测器</h3>
+            <h3 style={{ fontSize: 15, fontWeight: 700 }}>5. 内置 1,000 虚拟观众协程压测器</h3>
             <p style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 2 }}>
               开场前 1 分钟一键模拟高并发局域网互动写入，校验吞吐量、P95 延迟与系统句柄上限
             </p>
@@ -1086,11 +1301,11 @@ export function OpsToolsPanel({ customConfig, onRefresh }: OpsToolsPanelProps) {
         )}
       </section>
 
-      {/* 区块 5：全景复盘 Excel 报表一键导出 */}
+      {/* 区块 6：全景复盘 Excel 报表一键导出 */}
       <section className="velvet-surface" style={{ padding: 18, borderRadius: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
-            <h3 style={{ fontSize: 15, fontWeight: 700 }}>5. 全景复盘 Excel 报表一键导出</h3>
+            <h3 style={{ fontSize: 15, fontWeight: 700 }}>6. 全景复盘 Excel 报表一键导出</h3>
             <p style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 2 }}>
               导出本场活动完整名单、中奖核销明细与互动统计报表（<code className="mono">lan_raffle_report.xlsx</code>）
             </p>

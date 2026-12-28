@@ -36,6 +36,7 @@ export default function MobilePage() {
   const [syncFrame, setSyncFrame] = useState<CompactMobileSyncFrame>(INITIAL_SYNC_FRAME)
   const [bagNotice, setBagNotice] = useState<string>('')
   const [mosaicNotice, setMosaicNotice] = useState<string>('')
+  const [forfeitNotice, setForfeitNotice] = useState<string>('')
   const prevConnectedRef = useRef<boolean>(false)
 
   useEffect(() => {
@@ -59,6 +60,9 @@ export default function MobilePage() {
         appendTicket(payload.ticket as ParticipantSelfTicket)
       } else if (payload.type === 'ticket_redeemed') {
         markTicketRedeemed(Number(payload.win_record_id))
+      } else if (payload.type === 'ticket_forfeited') {
+        setForfeitNotice('您的某条中奖记录已被主持人标记为弃权')
+        void refreshMe()
       } else if (payload.type === 'review_result' || payload.type === 'session_updated') {
         void refreshMe()
       } else if (payload.type === 'bag_result') {
@@ -197,6 +201,34 @@ export default function MobilePage() {
 
         {errorMsg && (
           <div style={{ color: 'var(--danger)', marginBottom: 12, fontSize: 13 }}>{errorMsg}</div>
+        )}
+
+        {forfeitNotice && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              padding: '10px 14px',
+              borderRadius: 12,
+              marginBottom: 14,
+              background: 'rgba(244, 63, 94, 0.14)',
+              border: '1px solid rgba(244, 63, 94, 0.4)',
+              color: '#fda4af',
+              fontSize: 13,
+            }}
+          >
+            <span>{forfeitNotice}</span>
+            <button
+              type="button"
+              onClick={() => setForfeitNotice('')}
+              className="btn btn-ghost"
+              style={{ padding: '2px 8px', fontSize: 12, flexShrink: 0 }}
+            >
+              知道了
+            </button>
+          </div>
         )}
 
         <WinTicketModal tickets={sessionState.tickets} />

@@ -5,10 +5,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import extract_client_host, get_app_settings, get_db
 from app.core.config import AppSettings
 from app.schema.game_schema import GameDirectorCommand, StageGameStateView
-from app.schema.participant_schema import RosterReviewRequest
+from app.schema.participant_schema import (
+    ParticipantAdminUpdateRequest,
+    ParticipantAdminView,
+    ParticipantManualAddRequest,
+    RosterReviewRequest,
+)
 from app.schema.raffle_schema import (
     ForfeitRedrawRequest,
     PrizeTierCreateRequest,
+    PrizeTierUpdateRequest,
     PrizeTierView,
     RaffleDrawRequest,
     RedeemCodeRequest,
@@ -197,6 +203,42 @@ async def upload_local_media_endpoint(
         raise _translate_service_error(exc) from exc
 
 
+@router.get("/media/list")
+async def list_uploaded_media_endpoint(
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    settings: AppSettings = Depends(get_app_settings),
+) -> Dict[str, List[Dict[str, Any]]]:
+    """列出已上传的离线图片与音频资源清单（按修改时间倒序）"""
+    try:
+        return await media_service.list_uploaded_media(
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+        )
+    except PermissionError as exc:
+        raise _translate_service_error(exc) from exc
+
+
+@router.delete("/media/{filename}")
+async def delete_uploaded_media_endpoint(
+    filename: str,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    settings: AppSettings = Depends(get_app_settings),
+) -> Dict[str, Any]:
+    """删除指定的本地已上传媒体文件"""
+    try:
+        return await media_service.delete_uploaded_media(
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            filename=filename,
+        )
+    except (PermissionError, FileNotFoundError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+
 @router.post("/roster/import-excel")
 async def import_roster_excel(
     request: Request,
@@ -266,8 +308,101 @@ async def review_roster_applications(
             pid,
             {"type": "review_result", "approved": payload.approve},
         )
+        if not payload.approve:
+            # NOTE: 审核驳回时立即踢断该用户活跃 WS 连接，阻断后续互动指令上报
+            await hub.disconnect_participant(pid, code=4403, reason="review_rejected")
     await hub.broadcast_to_stage({"type": "roster_refreshed"})
+    await hub.broadcast_to_admin({"type": "roster_refreshed"})
     return {"updated_count": updated}
+
+
+@router.post("/roster/add", response_model=ParticipantAdminView)
+async def manual_add_participant_endpoint(
+    payload: ParticipantManualAddRequest,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    db: AsyncSession = Depends(get_db),
+    settings: AppSettings = Depends(get_app_settings),
+) -> ParticipantAdminView:
+    """导播手动新增现场嘉宾并同步刷新内存名单缓存"""
+    hub = request.app.state.broadcast_hub
+    try:
+        created = await roster_service.manual_add_participant(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            payload=payload,
+            online_ids=hub.online_participant_ids,
+        )
+    except (PermissionError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+    approved = await session_service.get_approved_participants(db)
+    request.app.state.game_engine.sync_roster_cache(approved)
+    await hub.broadcast_to_stage({"type": "roster_refreshed"})
+    await hub.broadcast_to_admin({"type": "roster_refreshed"})
+    return created
+
+
+@router.patch("/roster/{participant_id}", response_model=ParticipantAdminView)
+async def update_participant_endpoint(
+    participant_id: int,
+    payload: ParticipantAdminUpdateRequest,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    db: AsyncSession = Depends(get_db),
+    settings: AppSettings = Depends(get_app_settings),
+) -> ParticipantAdminView:
+    """导播编辑嘉宾姓名、分组、阵营或权重并同步刷新内存名单缓存"""
+    hub = request.app.state.broadcast_hub
+    try:
+        updated = await roster_service.update_participant(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            participant_id=participant_id,
+            payload=payload,
+            online_ids=hub.online_participant_ids,
+        )
+    except (PermissionError, FileNotFoundError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+    approved = await session_service.get_approved_participants(db)
+    request.app.state.game_engine.sync_roster_cache(approved)
+    await hub.broadcast_to_stage({"type": "roster_refreshed"})
+    await hub.broadcast_to_admin({"type": "roster_refreshed"})
+    return updated
+
+
+@router.delete("/roster/{participant_id}")
+async def delete_participant_endpoint(
+    participant_id: int,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    db: AsyncSession = Depends(get_db),
+    settings: AppSettings = Depends(get_app_settings),
+) -> Dict[str, Any]:
+    """导播从名单踢出嘉宾、断开其活跃 WS 连接并刷新缓存"""
+    hub = request.app.state.broadcast_hub
+    try:
+        await roster_service.delete_participant(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            participant_id=participant_id,
+        )
+    except (PermissionError, FileNotFoundError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+    await hub.disconnect_participant(participant_id, code=4403, reason="access_revoked")
+    approved = await session_service.get_approved_participants(db)
+    request.app.state.game_engine.sync_roster_cache(approved)
+    await hub.broadcast_to_stage({"type": "roster_refreshed"})
+    await hub.broadcast_to_admin({"type": "roster_refreshed"})
+    return {"deleted": True, "participant_id": participant_id}
 
 
 @router.post("/prizes", response_model=PrizeTierView)
@@ -289,6 +424,60 @@ async def create_prize_endpoint(
         )
     except (PermissionError, ValueError) as exc:
         raise _translate_service_error(exc) from exc
+
+
+@router.patch("/prizes/{prize_id}", response_model=PrizeTierView)
+async def update_prize_endpoint(
+    prize_id: int,
+    payload: PrizeTierUpdateRequest,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    db: AsyncSession = Depends(get_db),
+    settings: AppSettings = Depends(get_app_settings),
+) -> PrizeTierView:
+    """编辑奖项配置并广播至控制台与大屏"""
+    try:
+        updated = await raffle_service.update_prize(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            prize_id=prize_id,
+            payload=payload,
+        )
+    except (PermissionError, FileNotFoundError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+    hub = request.app.state.broadcast_hub
+    await hub.broadcast_to_admin({"type": "session_updated"})
+    await hub.broadcast_to_stage({"type": "session_updated"})
+    return updated
+
+
+@router.delete("/prizes/{prize_id}")
+async def delete_prize_endpoint(
+    prize_id: int,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    db: AsyncSession = Depends(get_db),
+    settings: AppSettings = Depends(get_app_settings),
+) -> Dict[str, Any]:
+    """删除未产生中奖记录的奖项并广播至控制台与大屏"""
+    try:
+        await raffle_service.delete_prize(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            prize_id=prize_id,
+        )
+    except (PermissionError, FileNotFoundError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+    hub = request.app.state.broadcast_hub
+    await hub.broadcast_to_admin({"type": "session_updated"})
+    await hub.broadcast_to_stage({"type": "session_updated"})
+    return {"deleted": True, "prize_id": prize_id}
 
 
 @router.post("/raffle/draw", response_model=List[WinnerAdminView])
@@ -344,16 +533,18 @@ async def forfeit_and_redraw_endpoint(
     db: AsyncSession = Depends(get_db),
     settings: AppSettings = Depends(get_app_settings),
 ) -> WinnerAdminView:
-    """缺席作废并立刻补抽 1 人"""
+    """缺席作废并立刻补抽 1 人，同时向原被弃权者与新补抽者推送实时状态"""
     hub = request.app.state.broadcast_hub
     try:
-        replacement = await raffle_service.forfeit_and_redraw(
-            db=db,
-            settings=settings,
-            client_host=extract_client_host(request),
-            admin_token=lan_host_token,
-            payload=payload,
-            online_participant_ids=hub.online_participant_ids,
+        replacement, original_participant_id = (
+            await raffle_service.forfeit_and_redraw_with_origin(
+                db=db,
+                settings=settings,
+                client_host=extract_client_host(request),
+                admin_token=lan_host_token,
+                payload=payload,
+                online_participant_ids=hub.online_participant_ids,
+            )
         )
     except (PermissionError, ValueError) as exc:
         raise _translate_service_error(exc) from exc
@@ -363,6 +554,13 @@ async def forfeit_and_redraw_endpoint(
             "type": "raffle_winners",
             "winners": [raffle_service.to_winner_public_view(replacement).model_dump()],
         }
+    )
+    await hub.send_to_participant(
+        original_participant_id,
+        {
+            "type": "ticket_forfeited",
+            "win_record_id": payload.win_record_id,
+        },
     )
     await hub.unicast_to_participant(
         replacement.participant_id,

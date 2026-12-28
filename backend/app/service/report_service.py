@@ -15,6 +15,18 @@ from app.service import auth_service
 logger = get_logger(__name__)
 
 REPORT_FILENAME = "lan_raffle_report.xlsx"
+# NOTE: Excel/WPS 公式注入危险前导字符集合（DDE / Formula Injection）
+_EXCEL_FORMULA_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_excel_cell(value: object) -> object:
+    """
+    对写入 Excel 单元格的文本执行公式注入防护：
+    若字符串以 =, +, -, @, \\t, \\r 开头，前置单引号转义为纯文本
+    """
+    if isinstance(value, str) and value.startswith(_EXCEL_FORMULA_PREFIXES):
+        return f"'{value}"
+    return value
 
 
 def _format_datetime(value: Optional[datetime]) -> str:
@@ -39,7 +51,7 @@ def _build_report_workbook_bytes(
     overview_sheet.title = "活动总览"
     overview_sheet.append(["统计项", "数值"])
     for label, value in overview_rows:
-        overview_sheet.append([label, value])
+        overview_sheet.append([_sanitize_excel_cell(label), _sanitize_excel_cell(value)])
 
     # Sheet 2: 中奖与核销明细
     winners_sheet = workbook.create_sheet(title="中奖与核销明细")
@@ -58,7 +70,7 @@ def _build_report_workbook_bytes(
         ]
     )
     for row in winner_rows:
-        winners_sheet.append(row)
+        winners_sheet.append([_sanitize_excel_cell(cell) for cell in row])
 
     # Sheet 3: 参与者名单（标识码统一脱敏导出，防止导出件泄漏明文手机号）
     roster_sheet = workbook.create_sheet(title="参与者名单")
@@ -75,13 +87,13 @@ def _build_report_workbook_bytes(
         ]
     )
     for row in roster_rows:
-        roster_sheet.append(row)
+        roster_sheet.append([_sanitize_excel_cell(cell) for cell in row])
 
     # Sheet 4: 互动游戏复盘
     games_sheet = workbook.create_sheet(title="互动游戏复盘")
     games_sheet.append(["回合ID", "游戏类型", "状态", "归档时间", "结算摘要 JSON"])
     for row in game_rows:
-        games_sheet.append(row)
+        games_sheet.append([_sanitize_excel_cell(cell) for cell in row])
 
     output_buffer = io.BytesIO()
     workbook.save(output_buffer)

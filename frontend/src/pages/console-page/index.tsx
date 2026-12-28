@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BoltIcon, ShieldCheckIcon, SparkIcon, TrophyIcon, UsersIcon } from '../../components/icons'
 import { useDualScreen } from '../../hooks/use-dual-screen'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
 import { ApiError, requestJson } from '../../services/api-client'
 import type { AdminDashboardPayload } from '../../types/domain'
+import {
+  getGameTypeLabel,
+  getJoinModeLabel,
+  getWinnerStatusLabel,
+} from '../../utils/labels'
 import { applyThemeSkin, loadSavedThemeSkin, subscribeThemeSkinSync } from '../../utils/theme-skin'
 import { GameDirectorPanel } from './game-director-panel'
 import { NetworkHealthBanner } from './network-health-banner'
@@ -25,6 +30,7 @@ export default function ConsolePage() {
   const [authError, setAuthError] = useState<string>('')
   const [bannerError, setBannerError] = useState<string>('')
   const requestSeqRef = useRef<number>(0)
+  const wsDebounceTimerRef = useRef<number | null>(null)
   const { launchStageScreen } = useDualScreen()
 
   useEffect(() => {
@@ -70,15 +76,34 @@ export default function ConsolePage() {
     void autoBootstrap()
   }, [loadDashboard])
 
+  const scheduleDashboardRefresh = useCallback(() => {
+    // NOTE: 对 /ws/admin 高频事件实施 350ms 防抖节流，避免百人并发签到时引发看板请求风暴
+    if (wsDebounceTimerRef.current !== null) {
+      window.clearTimeout(wsDebounceTimerRef.current)
+    }
+    wsDebounceTimerRef.current = window.setTimeout(() => {
+      wsDebounceTimerRef.current = null
+      void loadDashboard()
+    }, 350)
+  }, [loadDashboard])
+
+  useEffect(() => {
+    return () => {
+      if (wsDebounceTimerRef.current !== null) {
+        window.clearTimeout(wsDebounceTimerRef.current)
+        wsDebounceTimerRef.current = null
+      }
+    }
+  }, [])
+
   useLanWebSocket({
     channelPath: '/ws/admin',
     enabled: Boolean(dashboard && !needsAuth),
-    onMessage: () => {
-      void loadDashboard()
-    },
+    onMessage: scheduleDashboardRefresh,
   })
 
-  const handleManualBootstrap = async () => {
+  const handleManualBootstrap = async (event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault()
     setAuthError('')
     try {
       await requestJson('/api/v1/admin/bootstrap-cookie', {
@@ -135,7 +160,11 @@ export default function ConsolePage() {
   if (needsAuth) {
     return (
       <div className="stage-spotlight" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 20 }}>
-        <div className="velvet-rim-card" style={{ width: '100%', maxWidth: 420, padding: 28, borderRadius: 20 }}>
+        <form
+          onSubmit={(e) => void handleManualBootstrap(e)}
+          className="velvet-rim-card"
+          style={{ width: '100%', maxWidth: 420, padding: 28, borderRadius: 20 }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
             <span style={{ color: 'var(--primary)' }}><SparkIcon size={20} /></span>
             <h2 className="champagne-text" style={{ fontSize: 20, fontWeight: 800 }}>本机导播控制台安全握手</h2>
@@ -145,6 +174,7 @@ export default function ConsolePage() {
           </p>
           <input
             type="password"
+            autoFocus
             style={{ width: '100%', height: 42, marginBottom: 12 }}
             value={devBootstrapToken}
             onChange={(e) => setDevBootstrapToken(e.target.value)}
@@ -152,14 +182,13 @@ export default function ConsolePage() {
           />
           {authError && <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 10 }}>{authError}</div>}
           <button
-            type="button"
-            onClick={() => void handleManualBootstrap()}
+            type="submit"
             className="btn btn-primary"
             style={{ width: '100%', height: 44, fontSize: 14 }}
           >
             验证本机导播权限
           </button>
-        </div>
+        </form>
       </div>
     )
   }
@@ -301,7 +330,7 @@ export default function ConsolePage() {
             }}
           >
             <div style={{ color: 'var(--on-surface)', fontWeight: 600 }}>{dashboard.session.title}</div>
-            <div>入池模式：{dashboard.session.join_mode}</div>
+            <div>入池模式：{getJoinModeLabel(dashboard.session.join_mode)}</div>
             <div>入场 PIN：<span className="mono">{dashboard.session.entry_pin_preview || '未设'}</span></div>
           </div>
         </aside>
@@ -371,12 +400,14 @@ export default function ConsolePage() {
               onRefresh={loadDashboard}
             />
           )}
-          {activeTab === 'ops' && (
+          {/* NOTE: 保持 OpsToolsPanel 挂载，避免切换 Tab 时丢失未保存的自定义草稿或中断正在试听的自定义音乐 */}
+          <div style={{ display: activeTab === 'ops' ? 'block' : 'none' }}>
             <OpsToolsPanel
               customConfig={dashboard.session.custom_config}
+              isActive={activeTab === 'ops'}
               onRefresh={loadDashboard}
             />
-          )}
+          </div>
         </main>
 
         {/* 右栏：ON AIR 副屏状态监看 + 最新中奖动态 */}
@@ -428,7 +459,7 @@ export default function ConsolePage() {
             <div className="champagne-text" style={{ fontSize: 15, fontWeight: 700 }}>
               {dashboard.game.active_game === 'idle'
                 ? '3D 绛红丝绒星河舞台'
-                : `互动中：${dashboard.game.active_game}`}
+                : `互动中：${getGameTypeLabel(dashboard.game.active_game)}`}
             </div>
             <div className="mono" style={{ fontSize: 11, color: 'var(--on-surface-variant)', marginTop: 4 }}>
               扫码地址：{dashboard.network.selected_ip}
@@ -451,7 +482,7 @@ export default function ConsolePage() {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--on-surface-variant)' }}>
                   <span>{win.prize_name}</span>
-                  <span>{win.status}</span>
+                  <span>{getWinnerStatusLabel(win.status)}</span>
                 </div>
               </div>
             ))}

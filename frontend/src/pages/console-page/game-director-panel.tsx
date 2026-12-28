@@ -1,6 +1,7 @@
 import { type ChangeEvent, useRef, useState } from 'react'
 import { requestJson, uploadMediaAsset } from '../../services/api-client'
 import type { StageGameState } from '../../types/domain'
+import { getGamePhaseLabel, getGameTypeLabel } from '../../utils/labels'
 
 interface GameDirectorPanelProps {
   game: StageGameState
@@ -227,20 +228,40 @@ export function GameDirectorPanel({ game, onRefresh }: GameDirectorPanelProps) {
     0,
   )
 
+  const handleResetGameToIdle = async () => {
+    if (!window.confirm('确认清空当前互动积分与局内状态，并重置舞台为空闲待机？')) {
+      return
+    }
+    await sendCommand({ action: 'reset_to_idle' }, '已清空互动积分并重置舞台为空闲状态')
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ fontWeight: 700, color: 'var(--primary)' }}>
-          当前舞台状态：<span className="mono">{game.active_game} / {game.phase}</span>
+          当前舞台状态：
+          <span>
+            {getGameTypeLabel(game.active_game)} · {getGamePhaseLabel(game.phase)}
+          </span>
         </div>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void sendCommand({ action: 'reset_to_idle' }, '已切回 3D 星球主舞台')}
-          className="btn btn-secondary"
-        >
-          切回 3D 星河抽奖主舞台
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void sendCommand({ action: 'reset_to_idle' }, '已切回 3D 星球主舞台')}
+            className="btn btn-secondary"
+          >
+            切回 3D 星河抽奖主舞台
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleResetGameToIdle()}
+            className="btn btn-danger"
+          >
+            清空积分 / 重置为空闲
+          </button>
+        </div>
       </div>
 
       {commandMsg && (
