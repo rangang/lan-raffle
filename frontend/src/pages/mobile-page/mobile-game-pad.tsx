@@ -43,12 +43,13 @@ export function MobileGamePad({
   const bagCooldownTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
+    // NOTE: 依赖包含 rid，确保主持人未揭晓直接推下一道选项数相同的题时立即解锁按钮
     if (syncFrame.g !== 'survivor_quiz' || syncFrame.p !== 'answering') {
       setSelectedQuizIdx(null)
       return
     }
     setSelectedQuizIdx(null)
-  }, [syncFrame.g, syncFrame.p, syncFrame.oc])
+  }, [syncFrame.g, syncFrame.p, syncFrame.oc, syncFrame.rid])
 
   useEffect(() => {
     if (syncFrame.g !== 'majority_vote' || syncFrame.p !== 'voting') {
@@ -56,7 +57,7 @@ export function MobileGamePad({
       return
     }
     setSelectedMajorityIdx(null)
-  }, [syncFrame.g, syncFrame.p, syncFrame.oc])
+  }, [syncFrame.g, syncFrame.p, syncFrame.oc, syncFrame.rid])
 
   useEffect(() => {
     if (syncFrame.g !== 'mosaic_reveal' || syncFrame.p !== 'guessing') {
@@ -64,7 +65,7 @@ export function MobileGamePad({
       return
     }
     setSelectedMosaicIdx(null)
-  }, [syncFrame.g, syncFrame.p, syncFrame.oc])
+  }, [syncFrame.g, syncFrame.p, syncFrame.oc, syncFrame.rid])
 
   useEffect(() => {
     setLocalCombo(0)

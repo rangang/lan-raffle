@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import suppress
 import json
 from typing import Any, Callable, Dict, List, Set, Tuple
 from fastapi import WebSocket, WebSocketDisconnect
@@ -46,9 +47,17 @@ class AsymmetricBroadcastHub:
         self._admin_sockets.discard(ws)
 
     async def register_participant(self, participant_id: int, ws: WebSocket) -> None:
-        """注册参与者手机长连接"""
+        """
+        注册参与者手机长连接；限制同一 participant_id 最多保持 1 条活跃连接，
+        新连接接入时主动关闭并顶掉旧连接，防止多开刷分与句柄泄漏
+        """
         await ws.accept()
-        self._participant_sockets.setdefault(participant_id, set()).add(ws)
+        existing = list(self._participant_sockets.get(participant_id, ()))
+        self._participant_sockets[participant_id] = {ws}
+        for old_ws in existing:
+            if old_ws is not ws:
+                with suppress(WebSocketDisconnect, RuntimeError, OSError):
+                    await old_ws.close(code=4000, reason="Replaced by new connection")
 
     def unregister_participant(self, participant_id: int, ws: WebSocket) -> None:
         """移除参与者手机连接（注意：仅移除在线态，绝不影响 SQLite 持久化入池抽奖资格）"""

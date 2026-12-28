@@ -840,27 +840,38 @@ function drawCoverImage(
  */
 export function MosaicRevealStage({ game }: Phase2StageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const [customImage, setCustomImage] = useState<HTMLImageElement | null>(null)
+  const [loadedImage, setLoadedImage] = useState<{ url: string; img: HTMLImageElement } | null>(null)
+  const [imageLoadErrorUrl, setImageLoadErrorUrl] = useState<string>('')
   const isRevealed =
     game.mosaic_revealed_answer !== null && game.mosaic_revealed_answer !== undefined
   const effectiveProgress = isRevealed ? 1 : Math.min(1, Math.max(0, game.mosaic_progress))
   const clarityPercent = Math.round(effectiveProgress * 100)
   const customImageUrl = game.mosaic_image_url?.trim() || ''
+  const customImage = loadedImage && loadedImage.url === customImageUrl ? loadedImage.img : null
+  const isCustomImageLoading =
+    Boolean(customImageUrl) && !customImage && imageLoadErrorUrl !== customImageUrl
 
   useEffect(() => {
+    // NOTE: 切换新图 URL 时立即清空旧图状态，等待新 Image 加载完成，防止短暂闪现上一张底图
+    setLoadedImage(null)
+    setImageLoadErrorUrl('')
     if (!customImageUrl) {
-      setCustomImage(null)
       return undefined
     }
     let active = true
     const img = new Image()
     img.crossOrigin = 'anonymous'
     img.onload = () => {
-      if (active) setCustomImage(img)
+      if (active) {
+        setLoadedImage({ url: customImageUrl, img })
+      }
     }
     img.onerror = () => {
       // NOTE: 自定义谜题图加载失败时自动回退内置矢量彩绘，保证舞台永不黑屏
-      if (active) setCustomImage(null)
+      if (active) {
+        setLoadedImage(null)
+        setImageLoadErrorUrl(customImageUrl)
+      }
     }
     img.src = customImageUrl
     return () => {
@@ -879,6 +890,11 @@ export function MosaicRevealStage({ game }: Phase2StageProps) {
     }
 
     ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+
+    // NOTE: 新自定义图片加载期间保持画布清空，避免短暂闪现旧图或内置矢量占位图
+    if (isCustomImageLoading) {
+      return
+    }
 
     // 清晰度达到 98% 或已揭晓时直接绘制 360x360 原生高清画面
     if (effectiveProgress >= 0.98) {
@@ -916,7 +932,7 @@ export function MosaicRevealStage({ game }: Phase2StageProps) {
 
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(offscreen, 0, 0, gridSize, gridSize, 0, 0, CANVAS_SIZE, CANVAS_SIZE)
-  }, [game.mosaic_puzzle_key, customImage, effectiveProgress])
+  }, [game.mosaic_puzzle_key, customImage, isCustomImageLoading, effectiveProgress])
 
   return (
     <div style={{ maxWidth: 1140, margin: '24px auto', padding: '0 32px' }}>

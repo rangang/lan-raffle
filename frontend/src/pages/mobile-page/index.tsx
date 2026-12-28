@@ -1,4 +1,4 @@
-import { type CSSProperties, useCallback, useEffect, useMemo, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
 import { useParticipantSession } from '../../hooks/use-participant-session'
 import type { CompactMobileSyncFrame, ParticipantSelfTicket } from '../../types/domain'
@@ -36,6 +36,7 @@ export default function MobilePage() {
   const [syncFrame, setSyncFrame] = useState<CompactMobileSyncFrame>(INITIAL_SYNC_FRAME)
   const [bagNotice, setBagNotice] = useState<string>('')
   const [mosaicNotice, setMosaicNotice] = useState<string>('')
+  const prevConnectedRef = useRef<boolean>(false)
 
   useEffect(() => {
     if (syncFrame.g !== 'barrage_lucky_bag') {
@@ -44,11 +45,11 @@ export default function MobilePage() {
   }, [syncFrame.g])
 
   useEffect(() => {
-    // NOTE: 切离马赛克游戏或开启新一轮抢答时重置上一轮个人得分提示
+    // NOTE: 切离马赛克游戏或开启新一轮抢答（含连续出题 rid 递增）时重置上一轮个人得分提示
     if (syncFrame.g !== 'mosaic_reveal' || syncFrame.p === 'guessing') {
       setMosaicNotice('')
     }
-  }, [syncFrame.g, syncFrame.p])
+  }, [syncFrame.g, syncFrame.p, syncFrame.rid])
 
   const handleWsMessage = useCallback(
     (payload: Record<string, unknown>) => {
@@ -58,7 +59,7 @@ export default function MobilePage() {
         appendTicket(payload.ticket as ParticipantSelfTicket)
       } else if (payload.type === 'ticket_redeemed') {
         markTicketRedeemed(Number(payload.win_record_id))
-      } else if (payload.type === 'review_result') {
+      } else if (payload.type === 'review_result' || payload.type === 'session_updated') {
         void refreshMe()
       } else if (payload.type === 'bag_result') {
         setBagNotice(payload.won ? '恭喜抢到幸运福袋！' : '手慢一步，继续加油！')
@@ -81,6 +82,14 @@ export default function MobilePage() {
     onMessage: handleWsMessage,
   })
 
+  useEffect(() => {
+    // NOTE: 断线重连成功（false -> true）时主动拉取最新个人状态，防止 Wi-Fi 抖动期间错过开奖或审核结果
+    if (!prevConnectedRef.current && connected) {
+      void refreshMe()
+    }
+    prevConnectedRef.current = connected
+  }, [connected, refreshMe])
+
   const customPrimaryStyle = useMemo<CSSProperties>(() => {
     const color = sessionState?.custom_config?.custom_primary_color?.trim()
     if (!color) return {}
@@ -90,8 +99,8 @@ export default function MobilePage() {
   if (loading) {
     return (
       <div
-        className="stage-spotlight"
-        style={{ ...customPrimaryStyle, minHeight: '100vh', display: 'grid', placeItems: 'center' }}
+        className="stage-spotlight mobile-shell"
+        style={{ ...customPrimaryStyle, display: 'grid', placeItems: 'center' }}
       >
         <span style={{ color: 'var(--on-surface-variant)' }}>正在连接现场主机...</span>
       </div>
@@ -133,8 +142,14 @@ export default function MobilePage() {
   const person = sessionState.participant
 
   return (
-    <div className="stage-spotlight" style={{ ...customPrimaryStyle, minHeight: '100vh' }}>
-      <div style={{ maxWidth: 430, margin: '0 auto', padding: '14px 16px 28px' }}>
+    <div className="stage-spotlight mobile-shell" style={customPrimaryStyle}>
+      <div
+        style={{
+          maxWidth: 430,
+          margin: '0 auto',
+          padding: '14px 16px calc(28px + env(safe-area-inset-bottom, 0px))',
+        }}
+      >
         {/* 顶部紧凑身份状态栏 */}
         <header
           className="velvet-surface"

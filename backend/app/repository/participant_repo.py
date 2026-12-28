@@ -20,13 +20,24 @@ async def count_camps(db: AsyncSession, session_id: int) -> Tuple[int, int]:
 
 async def next_lucky_number(db: AsyncSession, session_id: int) -> str:
     """
-    生成递增专属幸运编号（如 NO.0001）
+    基于当前场次已有最大幸运序号 + 1 生成递增专属幸运编号（如 NO.0001），
+    防止删除记录或并发写入导致编号碰撞
     """
-    total_res = await db.execute(
-        select(func.count(Participant.id)).where(Participant.session_id == session_id)
+    rows = await db.execute(
+        select(Participant.lucky_number).where(Participant.session_id == session_id)
     )
-    seq = int(total_res.scalar_one() or 0) + 1
-    return f"NO.{seq:04d}"
+    max_seq = 0
+    for lucky_no in rows.scalars().all():
+        if not lucky_no:
+            continue
+        suffix = lucky_no.split(".")[-1]
+        try:
+            seq_val = int(suffix)
+        except ValueError:
+            continue
+        if seq_val > max_seq:
+            max_seq = seq_val
+    return f"NO.{max_seq + 1:04d}"
 
 
 async def find_by_token(db: AsyncSession, token: str) -> Optional[Participant]:

@@ -150,6 +150,13 @@ export function useStageAudio(
     }
   }, [])
 
+  const stopSynthAmbient = useCallback(() => {
+    if (ambientTimerRef.current !== null) {
+      window.clearInterval(ambientTimerRef.current)
+      ambientTimerRef.current = null
+    }
+  }, [])
+
   const setMasterMuted = useCallback(
     (muted: boolean) => {
       masterMutedRef.current = muted
@@ -157,16 +164,24 @@ export function useStageAudio(
       syncHtmlAudioMix()
       if (!muted) {
         ensureContext()
-        if (ambientRunningRef.current && bgmAudioRef.current && customSourcesRef.current.bgmUrl) {
-          if (bgmAudioRef.current.paused) {
-            void bgmAudioRef.current.play().catch(() => {
+        if (ambientRunningRef.current && customSourcesRef.current.bgmUrl) {
+          // NOTE: 配置了自定义 BGM 时，解锁音频只播放自定义 BGM，先清理任何潜在的合成器脉冲定时器防双音轨重叠
+          stopSynthAmbient()
+          const audio =
+            bgmAudioRef.current ??
+            acquireHtmlAudio(bgmAudioRef, bgmSrcRef, customSourcesRef.current.bgmUrl, true)
+          if (audio && audio.paused) {
+            audio.loop = true
+            audio.muted = false
+            audio.volume = clampVolume(bgmVolumeRef.current)
+            void audio.play().catch(() => {
               // NOTE: 若自定义 BGM 无法恢复，等待用户再次点击触发
             })
           }
         }
       }
     },
-    [ensureContext, syncHtmlAudioMix],
+    [acquireHtmlAudio, ensureContext, stopSynthAmbient, syncHtmlAudioMix],
   )
 
   const toggleMasterMuted = useCallback(() => {
@@ -394,26 +409,25 @@ export function useStageAudio(
   }, [ensureContext])
 
   const stopAmbientInternal = useCallback(() => {
-    if (ambientTimerRef.current !== null) {
-      window.clearInterval(ambientTimerRef.current)
-      ambientTimerRef.current = null
-    }
+    stopSynthAmbient()
     if (bgmAudioRef.current) {
       bgmAudioRef.current.pause()
       bgmAudioRef.current.currentTime = 0
     }
-  }, [])
+  }, [stopSynthAmbient])
 
   const startSynthAmbient = useCallback(() => {
-    if (ambientTimerRef.current !== null) {
-      window.clearInterval(ambientTimerRef.current)
+    // NOTE: 启动内置合成器脉冲前强制暂停自定义 BGM，彻底杜绝双音轨重叠
+    if (bgmAudioRef.current && !bgmAudioRef.current.paused) {
+      bgmAudioRef.current.pause()
     }
+    stopSynthAmbient()
     ensureContext()
     triggerAmbientBeat()
     ambientTimerRef.current = window.setInterval(() => {
       triggerAmbientBeat()
     }, 760)
-  }, [ensureContext, triggerAmbientBeat])
+  }, [ensureContext, stopSynthAmbient, triggerAmbientBeat])
 
   const startActiveAmbient = useCallback(() => {
     stopAmbientInternal()
@@ -427,13 +441,22 @@ export function useStageAudio(
         try {
           audio.currentTime = 0
           const playPromise = audio.play()
-          if (playPromise && typeof playPromise.catch === 'function') {
-            void playPromise.catch(() => {
-              // NOTE: 自定义 BGM 解码或播放失败时，若仍处于开启状态则平滑回退内置盛典脉冲
-              if (ambientRunningRef.current) {
-                startSynthAmbient()
-              }
-            })
+          if (playPromise && typeof playPromise.then === 'function') {
+            void playPromise
+              .then(() => {
+                // NOTE: 自定义 BGM 播放成功后再次确保合成器循环处于关闭状态
+                stopSynthAmbient()
+              })
+              .catch((err: unknown) => {
+                // NOTE: 若因浏览器自动播放策略（NotAllowedError）暂未解锁，不启动内置合成器，避免用户交互解锁后双音轨重叠
+                const errName = err instanceof Error ? err.name : ''
+                if (errName === 'NotAllowedError') {
+                  return
+                }
+                if (ambientRunningRef.current && customSourcesRef.current.bgmUrl === customUrl) {
+                  startSynthAmbient()
+                }
+              })
           }
           return
         } catch {
@@ -443,7 +466,7 @@ export function useStageAudio(
       }
     }
     startSynthAmbient()
-  }, [acquireHtmlAudio, startSynthAmbient, stopAmbientInternal])
+  }, [acquireHtmlAudio, startSynthAmbient, stopAmbientInternal, stopSynthAmbient])
 
   /**
    * 启停背景音乐（优先循环播放自定义 BGM 音频，未上传时无缝使用内置低频盛典脉冲）

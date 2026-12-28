@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.model.base import Base
@@ -33,6 +33,9 @@ class Participant(Base):
     """持久化参与者名单池（严格解耦抽奖资格与实时 WebSocket 在线态）"""
 
     __tablename__ = "participants"
+    __table_args__ = (
+        UniqueConstraint("session_id", "lucky_number", name="uq_participant_session_lucky_number"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     session_id: Mapped[int] = mapped_column(ForeignKey("event_sessions.id"), index=True)

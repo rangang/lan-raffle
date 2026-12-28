@@ -71,7 +71,8 @@ def test_cash_rush_qualify_and_finals_restriction(tmp_path: Path) -> None:
             assert init1["t"] == "sync"
             assert init1["g"] == "cash_rush"
             assert init1["cf"] == 0
-            assert len(json.dumps(init1, separators=(",", ":")).encode("utf-8")) < 96
+            assert init1["rid"] >= 1
+            assert len(json.dumps(init1, separators=(",", ":")).encode("utf-8")) < 128
             assert ws2.receive_json()["t"] == "sync"
 
             # 非法增量应忽略，超出单包上限 25 应截断为 25

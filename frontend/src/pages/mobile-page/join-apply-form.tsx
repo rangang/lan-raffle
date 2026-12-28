@@ -64,13 +64,12 @@ export function JoinApplyForm({
 
   return (
     <div
-      className="stage-spotlight"
+      className="stage-spotlight mobile-shell"
       style={{
-        minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '24px 16px',
+        padding: '24px 16px calc(24px + env(safe-area-inset-bottom, 0px))',
       }}
     >
       <div

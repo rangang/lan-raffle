@@ -9,6 +9,8 @@ from app.service import auth_service
 
 logger = get_logger(__name__)
 router = APIRouter(tags=["websocket"])
+# NOTE: 单包连击增量上限，与游戏引擎保持一致，在网关层提前裁剪异常报文
+MAX_BATCH_DELTA: int = 25
 
 
 def _parse_json_object(raw_text: str) -> Optional[Dict[str, Any]]:
@@ -73,12 +75,18 @@ async def participant_websocket(websocket: WebSocket) -> None:
         if person is None:
             await websocket.close(code=1008)
             return
+        if person.review_status == "rejected":
+            await websocket.close(code=4403)
+            return
         participant_id = person.id
         if person.review_status == "approved":
             websocket.app.state.game_engine.register_single_approved(person)
 
     hub = websocket.app.state.broadcast_hub
     engine = websocket.app.state.game_engine
+    barrage_limiter = websocket.app.state.ws_barrage_limiter
+    batch_limiter = websocket.app.state.ws_batch_limiter
+    pid_key = str(participant_id)
     await hub.register_participant(participant_id, websocket)
 
     try:
@@ -102,13 +110,18 @@ async def participant_websocket(websocket: WebSocket) -> None:
                     continue
                 engine.handle_quiz_answer(participant_id, option_index)
             elif msg_type == "tug_batch":
-                # NOTE: 保护客户端传入的非整型连击增量，防止畸形报文崩掉连接
+                # NOTE: 对高频连击上报按参与者限流（<=10次/秒）并裁剪单次 delta，防止脚本刷分
+                if not batch_limiter.allow(f"tug:{pid_key}"):
+                    continue
                 try:
-                    delta = int(data.get("delta", 0))
+                    delta = min(int(data.get("delta", 0)), MAX_BATCH_DELTA)
                 except (ValueError, TypeError):
                     continue
                 engine.handle_tug_batch(participant_id, delta)
             elif msg_type == "send_barrage":
+                # NOTE: 弹幕限流（<=1条/秒），防止脚本刷屏霸占弹幕队列提高定格中奖概率
+                if not barrage_limiter.allow(pid_key):
+                    continue
                 raw_content = data.get("content", "")
                 if not isinstance(raw_content, str):
                     continue
@@ -127,9 +140,11 @@ async def participant_websocket(websocket: WebSocket) -> None:
                     }
                 )
             elif msg_type == "cash_batch":
-                # NOTE: 保护客户端传入的非整型数钞增量，防止畸形报文崩掉连接
+                # NOTE: 对高频数钞上报按参与者限流（<=10次/秒）并裁剪单次 delta，防止脚本刷分
+                if not batch_limiter.allow(f"cash:{pid_key}"):
+                    continue
                 try:
-                    delta = int(data.get("delta", 0))
+                    delta = min(int(data.get("delta", 0)), MAX_BATCH_DELTA)
                 except (ValueError, TypeError):
                     continue
                 engine.handle_cash_batch(participant_id, delta)

@@ -31,6 +31,8 @@ class InMemoryGameEngine:
     def __init__(self) -> None:
         self.active_game: GameType = "idle"
         self.phase: str = "idle"
+        # NOTE: 单调递增的回合版本号，用于手机端精确识别新题/新回合切换并重置本地作答状态
+        self._round_id: int = 0
         self._participant_meta: Dict[int, Tuple[str, str, str]] = {}
 
         # 一站到底状态
@@ -100,6 +102,48 @@ class InMemoryGameEngine:
         if person.review_status == "approved":
             self._participant_meta[person.id] = (person.display_name, person.group_name, person.camp)
 
+    def _clear_transient_game_states(self) -> None:
+        """清理各互动游戏的历史积分与回合暂态，避免切换或重开游戏时发生状态泄漏"""
+        self._survivor_ids.clear()
+        self._quiz_initialized = False
+        self._question_prompt = ""
+        self._question_options = []
+        self._correct_index = 0
+        self._revealed_answer = None
+        self._current_answers.clear()
+
+        self._red_score = 0
+        self._blue_score = 0
+        self._individual_tug_scores.clear()
+
+        self._frozen_winner = None
+        self._remaining_bags = 0
+        self._bag_claimed_pids.clear()
+
+        self._cash_total = 0
+        self._cash_is_finals = False
+        self._cash_scores.clear()
+        self._cash_finalist_ids = []
+        self._cash_finalist_set.clear()
+
+        self._majority_prompt = ""
+        self._majority_options = []
+        self._majority_votes.clear()
+        self._majority_winning_option = None
+        self._majority_outlier_name = None
+        self._majority_outlier_option = None
+        self._majority_scores.clear()
+
+        self._mosaic_prompt = ""
+        self._mosaic_puzzle_key = "coffee"
+        self._mosaic_image_url = None
+        self._mosaic_options = []
+        self._mosaic_correct_index = 0
+        self._mosaic_started_at = 0.0
+        self._mosaic_answered_pids.clear()
+        self._mosaic_revealed_answer = None
+        self._mosaic_scores.clear()
+
     async def execute_director_command(
         self,
         db: AsyncSession,
@@ -115,13 +159,16 @@ class InMemoryGameEngine:
         self.sync_roster_cache(approved)
 
         if cmd.action == "reset_to_idle":
+            self._clear_transient_game_states()
             self.active_game = "idle"
             self.phase = "idle"
-            self._quiz_initialized = False
+            self._round_id += 1
 
         elif cmd.action == "switch_game" and cmd.game_type:
+            self._clear_transient_game_states()
             self.active_game = cmd.game_type
             self.phase = "ready"
+            self._round_id += 1
             if cmd.game_type == "survivor_quiz":
                 self._survivor_ids = set(self._participant_meta.keys())
                 self._quiz_initialized = True
@@ -133,6 +180,7 @@ class InMemoryGameEngine:
                 self._survivor_ids = set(self._participant_meta.keys())
                 self._quiz_initialized = True
             self.phase = "answering"
+            self._round_id += 1
             self._question_prompt = sanitize_plain_text(cmd.question.prompt)
             self._question_options = [sanitize_plain_text(opt) for opt in cmd.question.options]
             self._correct_index = cmd.question.correct_index
@@ -162,31 +210,41 @@ class InMemoryGameEngine:
         elif cmd.action == "tug_start":
             self.active_game = "tug_of_war"
             self.phase = "running"
+            self._round_id += 1
             self._red_score = 0
             self._blue_score = 0
             self._individual_tug_scores.clear()
 
         elif cmd.action == "tug_finish":
-            self.active_game = "tug_of_war"
-            self.phase = "finished"
-            winning_camp = "red" if self._red_score >= self._blue_score else "blue"
-            if cmd.double_winner_camp_weight and (self._red_score > 0 or self._blue_score > 0):
-                await participant_repo.boost_camp_weight(db, active_session.id, winning_camp)
-            await game_repo.archive_game_round(
-                db,
-                session_id=active_session.id,
-                game_type="tug_of_war",
-                summary={
-                    "red_score": self._red_score,
-                    "blue_score": self._blue_score,
-                    "winning_camp": winning_camp,
-                },
-            )
-            await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason="tug_finish")
+            # NOTE: 阶段守卫，仅允许在拔河进行中结算归档，重复点击幂等忽略
+            if self.active_game == "tug_of_war" and self.phase == "running":
+                self.phase = "finished"
+                if self._red_score > self._blue_score:
+                    winning_camp = "red"
+                elif self._blue_score > self._red_score:
+                    winning_camp = "blue"
+                else:
+                    winning_camp = "draw"
+
+                # NOTE: 平局时不给单方发放双倍权重，确保公平性
+                if cmd.double_winner_camp_weight and winning_camp in ("red", "blue"):
+                    await participant_repo.boost_camp_weight(db, active_session.id, winning_camp)
+                await game_repo.archive_game_round(
+                    db,
+                    session_id=active_session.id,
+                    game_type="tug_of_war",
+                    summary={
+                        "red_score": self._red_score,
+                        "blue_score": self._blue_score,
+                        "winning_camp": winning_camp,
+                    },
+                )
+                await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason="tug_finish")
 
         elif cmd.action == "lucky_bag_start":
             self.active_game = "barrage_lucky_bag"
             self.phase = "raining"
+            self._round_id += 1
             self._remaining_bags = cmd.bag_reward_quota
             self._bag_claimed_pids.clear()
             self._frozen_winner = None
@@ -200,32 +258,37 @@ class InMemoryGameEngine:
         elif cmd.action == "cash_start":
             self.active_game = "cash_rush"
             self.phase = "running"
+            self._round_id += 1
             self._cash_is_finals = cmd.cash_finals_only
             self._cash_total = 0
             self._cash_scores.clear()
 
         elif cmd.action == "cash_finish":
-            self.active_game = "cash_rush"
-            self.phase = "finished"
-            ranked_cash = self._build_ranked_board(self._cash_scores)
-            finalist_ids = [entry.participant_id for entry in ranked_cash[: cmd.qualify_top_n]]
-            self._cash_finalist_ids = finalist_ids
-            self._cash_finalist_set = set(finalist_ids)
-            await game_repo.archive_game_round(
-                db,
-                session_id=active_session.id,
-                game_type="cash_rush",
-                summary={
-                    "cash_total": self._cash_total,
-                    "cash_is_finals": self._cash_is_finals,
-                    "finalist_ids": finalist_ids,
-                },
-            )
-            await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason="cash_finish")
+            # NOTE: 阶段守卫，仅允许在数钞票进行中结算归档，重复点击幂等忽略
+            if self.active_game == "cash_rush" and self.phase == "running":
+                self.phase = "finished"
+                ranked_cash = self._build_ranked_board(self._cash_scores)
+                finalist_ids = [entry.participant_id for entry in ranked_cash[: cmd.qualify_top_n]]
+                self._cash_finalist_ids = finalist_ids
+                self._cash_finalist_set = set(finalist_ids)
+                await game_repo.archive_game_round(
+                    db,
+                    session_id=active_session.id,
+                    game_type="cash_rush",
+                    summary={
+                        "cash_total": self._cash_total,
+                        "cash_is_finals": self._cash_is_finals,
+                        "finalist_ids": finalist_ids,
+                    },
+                )
+                await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason="cash_finish")
 
         elif cmd.action == "majority_push_topic" and cmd.majority_topic:
+            if self.active_game != "majority_vote":
+                self._majority_scores.clear()
             self.active_game = "majority_vote"
             self.phase = "voting"
+            self._round_id += 1
             self._majority_prompt = sanitize_plain_text(cmd.majority_topic.prompt)
             self._majority_options = [
                 sanitize_plain_text(opt) for opt in cmd.majority_topic.options
@@ -242,19 +305,25 @@ class InMemoryGameEngine:
                 for opt_idx in self._majority_votes.values():
                     counts[opt_idx] = counts.get(opt_idx, 0) + 1
 
+                winning_options: List[int] = []
                 if counts:
-                    winning_option = max(counts.keys(), key=lambda idx: counts[idx])
-                    self._majority_winning_option = winning_option
-                    # 所有投中最高票选项的参与者累计默契总分 +1
+                    max_votes = max(counts.values())
+                    winning_options = sorted(
+                        idx for idx, cnt in counts.items() if cnt == max_votes
+                    )
+                    winning_option_set = set(winning_options)
+                    self._majority_winning_option = winning_options[0]
+
+                    # NOTE: 最高票并列时，所有并列最高票选项均视为多数派获胜并累计默契总分 +1
                     for pid, voted_idx in self._majority_votes.items():
-                        if voted_idx == winning_option and pid in self._participant_meta:
+                        if voted_idx in winning_option_set and pid in self._participant_meta:
                             self._majority_scores[pid] = self._majority_scores.get(pid, 0) + 1
 
-                    # 在所有票数 > 0 且非最高票的选项中捕捉最低票作为「全场显眼包」
+                    # NOTE: 仅在严格低于最高票的非零选项中选最低票作为「全场显眼包」，避免并列最高被误判
                     non_winning = [
                         (idx, cnt)
                         for idx, cnt in counts.items()
-                        if cnt > 0 and idx != winning_option
+                        if 0 < cnt < max_votes
                     ]
                     if non_winning:
                         min_votes = min(cnt for _, cnt in non_winning)
@@ -278,14 +347,18 @@ class InMemoryGameEngine:
                         "prompt": self._majority_prompt,
                         "counts": counts,
                         "winning_option": self._majority_winning_option,
+                        "winning_options": winning_options,
                         "outlier_name": self._majority_outlier_name,
                         "outlier_option": self._majority_outlier_option,
                     },
                 )
 
         elif cmd.action == "mosaic_start" and cmd.mosaic_puzzle:
+            if self.active_game != "mosaic_reveal":
+                self._mosaic_scores.clear()
             self.active_game = "mosaic_reveal"
             self.phase = "guessing"
+            self._round_id += 1
             self._mosaic_prompt = sanitize_plain_text(cmd.mosaic_puzzle.prompt)
             self._mosaic_puzzle_key = sanitize_plain_text(cmd.mosaic_puzzle.puzzle_key) or "coffee"
             self._mosaic_image_url = (
@@ -303,7 +376,8 @@ class InMemoryGameEngine:
             self._mosaic_revealed_answer = None
 
         elif cmd.action == "mosaic_reveal_answer":
-            if self.active_game == "mosaic_reveal":
+            # NOTE: 阶段守卫，仅允许在马赛克竞猜进行中揭晓并归档，禁止重复落盘
+            if self.active_game == "mosaic_reveal" and self.phase == "guessing":
                 self.phase = "revealed"
                 self._mosaic_revealed_answer = self._mosaic_correct_index
                 await game_repo.archive_game_round(
@@ -421,11 +495,18 @@ class InMemoryGameEngine:
     def handle_mosaic_guess(self, participant_id: int, option_index: int) -> Optional[int]:
         """
         处理马赛克大揭秘作答（每人每题仅首次作答有效，服务端权威计时决定得分）：
+        - 超出本题 duration_sec 或非 guessing 阶段直接拒绝计分并返回 None
         - 答对返回 100~1000 之间的阶梯得分并累加到个人榜
         - 答错标记已作答并返回 0
         - 非法或重复提交返回 None
         """
         if self.active_game != "mosaic_reveal" or self.phase != "guessing":
+            return None
+        if self._mosaic_started_at <= 0:
+            return None
+        elapsed = max(0.0, time.monotonic() - self._mosaic_started_at)
+        duration = max(1, self._mosaic_duration_sec)
+        if elapsed > duration:
             return None
         if participant_id not in self._participant_meta:
             return None
@@ -436,8 +517,6 @@ class InMemoryGameEngine:
 
         self._mosaic_answered_pids.add(participant_id)
         if option_index == self._mosaic_correct_index:
-            elapsed = max(0.0, time.monotonic() - self._mosaic_started_at)
-            duration = max(1, self._mosaic_duration_sec)
             score = max(100, int(1000 - (elapsed / duration) * 900))
             self._mosaic_scores[participant_id] = self._mosaic_scores.get(participant_id, 0) + score
             return score
@@ -474,7 +553,7 @@ class InMemoryGameEngine:
         return 0.0
 
     def build_compact_mobile_frame(self) -> Dict[str, Any]:
-        """生成 <96 Bytes 级别的手机端 1Hz 极简同步帧"""
+        """生成轻量级手机端 1Hz 极简同步帧（含单调递增回合版本号 rid）"""
         if self.active_game == "majority_vote":
             option_count = len(self._majority_options)
         elif self.active_game == "mosaic_reveal":
@@ -486,6 +565,7 @@ class InMemoryGameEngine:
             "t": "sync",
             "g": self.active_game,
             "p": self.phase,
+            "rid": self._round_id,
             "sc": len(self._survivor_ids),
             "oc": option_count,
             "r": self._red_score,

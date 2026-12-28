@@ -176,6 +176,7 @@ export interface CompactMobileSyncFrame {
   t: 'sync'
   g: ActiveGameType
   p: string
+  rid?: number
   sc: number
   oc: number
   r: number

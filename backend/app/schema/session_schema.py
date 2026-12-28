@@ -1,6 +1,6 @@
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 ScenePresetType = Literal["annual_party", "campus_event", "store_promo"]
 JoinModeType = Literal["open", "whitelist_or_apply", "manual_review"]
@@ -61,6 +61,25 @@ class CustomBrandingConfig(BaseModel):
     fanfare_audio_url: Optional[str] = Field(default=None, max_length=255)
     sfx_audio_url: Optional[str] = Field(default=None, max_length=255)
     custom_blocked_words: List[str] = Field(default_factory=list)
+
+    @field_validator(
+        "logo_url",
+        "stage_bg_url",
+        "bgm_audio_url",
+        "fanfare_audio_url",
+        "sfx_audio_url",
+    )
+    @classmethod
+    def validate_local_media_url(cls, value: Optional[str]) -> Optional[str]:
+        """校验自定义媒体路径非空时必须指向本地 /media/ 目录且禁止路径穿越"""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if not cleaned.startswith("/media/") or ".." in cleaned or "\\" in cleaned:
+            raise ValueError("自定义媒体 URL 必须以 /media/ 开头且不得包含路径穿越字符")
+        return cleaned
 
 
 class SessionResponse(BaseModel):

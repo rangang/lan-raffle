@@ -114,10 +114,30 @@ async def update_session_config(
     except PermissionError as exc:
         raise _translate_service_error(exc) from exc
 
-    await request.app.state.broadcast_hub.broadcast_to_stage(
+    hub = request.app.state.broadcast_hub
+    await hub.broadcast_to_stage(
         {"type": "session_updated", "title": updated_view.title, "join_url": join_url}
     )
+    await hub.broadcast_compact_to_participants({"type": "session_updated"})
     return updated_view
+
+
+@router.patch("/session", response_model=SessionResponse)
+async def patch_session_config(
+    payload: SessionUpdateRequest,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    db: AsyncSession = Depends(get_db),
+    settings: AppSettings = Depends(get_app_settings),
+) -> SessionResponse:
+    """兼容 PATCH 语义更新场次配置并同步广播至大屏与手机端"""
+    return await update_session_config(
+        payload=payload,
+        request=request,
+        lan_host_token=lan_host_token,
+        db=db,
+        settings=settings,
+    )
 
 
 @router.put("/custom-config", response_model=SessionResponse)
@@ -140,7 +160,9 @@ async def update_custom_branding_config_endpoint(
     except (PermissionError, ValueError) as exc:
         raise _translate_service_error(exc) from exc
 
-    await request.app.state.broadcast_hub.broadcast_to_stage({"type": "session_updated"})
+    hub = request.app.state.broadcast_hub
+    await hub.broadcast_to_stage({"type": "session_updated"})
+    await hub.broadcast_compact_to_participants({"type": "session_updated"})
     return updated_view
 
 
@@ -163,7 +185,7 @@ async def upload_local_media_endpoint(
     # NOTE: 按类别上限多读 1 字节以快速拦截超限大文件，避免打爆内存
     raw_bytes = await file.read(max_bytes + 1)
     try:
-        return media_service.save_uploaded_media(
+        return await media_service.save_uploaded_media(
             settings=settings,
             client_host=client_host,
             admin_token=lan_host_token,
@@ -207,6 +229,9 @@ async def import_roster_excel(
     except (PermissionError, ValueError) as exc:
         raise _translate_service_error(exc) from exc
 
+    # NOTE: 名单导入完成后同步刷新内存游戏引擎缓存，确保导入的已通过人员可直接参与互动游戏
+    approved = await session_service.get_approved_participants(db)
+    request.app.state.game_engine.sync_roster_cache(approved)
     await request.app.state.broadcast_hub.broadcast_to_stage({"type": "roster_refreshed"})
     return {"imported_count": count}
 

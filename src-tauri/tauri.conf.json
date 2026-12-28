@@ -24,6 +24,19 @@
     }
   },
   "bundle": {
-    "icon": ["icons/icon.png"]
+    "active": true,
+    "targets": "all",
+    "externalBin": ["binaries/lan-raffle-backend"],
+    "resources": {
+      "../frontend/dist": "frontend_dist"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
   }
 }

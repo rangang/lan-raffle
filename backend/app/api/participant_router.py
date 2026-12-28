@@ -70,6 +70,14 @@ async def apply_participant_join(
     engine = request.app.state.game_engine
     pub_view = roster_service.to_public_view(person, hub.online_participant_ids)
 
+    # NOTE: 已携带有效 Cookie 重复提交时直接返回真实个人状态（含中奖核销券），不重复广播入池事件
+    if has_existing_session:
+        return await session_service.get_participant_self_state(
+            db=db,
+            cookie_token=token,
+            online_ids=hub.online_participant_ids,
+        )
+
     if person.review_status == "approved":
         engine.register_single_approved(person)
         await hub.broadcast_to_stage(

@@ -1,8 +1,8 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
-from typing import AsyncGenerator, Optional
+from typing import AsyncGenerator, Awaitable, Callable, Dict, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 import uvicorn
@@ -27,6 +27,19 @@ from app.service.game_engine_service import InMemoryGameEngine
 logger = get_logger(__name__)
 
 
+async def _broadcast_mobile_frame_nonblocking(
+    hub: AsymmetricBroadcastHub,
+    frame: Dict[str, object],
+) -> None:
+    """在独立后台任务中向手机端广播极简同步帧，避免慢连接拖慢大屏 15Hz 主循环"""
+    try:
+        await hub.broadcast_compact_to_participants(frame)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Non-blocking mobile compact broadcast failed")
+
+
 async def _asymmetric_tick_loop(
     hub: AsymmetricBroadcastHub,
     engine: InMemoryGameEngine,
@@ -34,25 +47,36 @@ async def _asymmetric_tick_loop(
     """
     后台非对称节流广播协程：
     - 每 66ms (约 15Hz) 向大屏同步活跃游戏舞台帧
-    - 每 15 个 tick (约 1Hz) 向全量在线手机同步一次 <64B 极简进度帧
+    - 每 15 个 tick (约 1Hz) 以非阻塞后台任务向全量在线手机同步极简进度帧，且上一帧未完成时不堆积新任务
     """
     tick_counter = 0
-    while True:
-        try:
-            await asyncio.sleep(0.066)
-            tick_counter += 1
-            if engine.active_game != "idle":
-                await hub.broadcast_to_stage(
-                    {"type": "game_state", "state": engine.build_stage_state().model_dump()}
-                )
-                if tick_counter % 15 == 0:
-                    await hub.broadcast_compact_to_participants(
-                        engine.build_compact_mobile_frame()
+    mobile_broadcast_task: Optional[asyncio.Task[None]] = None
+    try:
+        while True:
+            try:
+                await asyncio.sleep(0.066)
+                tick_counter += 1
+                if engine.active_game != "idle":
+                    await hub.broadcast_to_stage(
+                        {"type": "game_state", "state": engine.build_stage_state().model_dump()}
                     )
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Asymmetric tick loop frame failed")
+                    if tick_counter % 15 == 0 and (
+                        mobile_broadcast_task is None or mobile_broadcast_task.done()
+                    ):
+                        mobile_broadcast_task = asyncio.create_task(
+                            _broadcast_mobile_frame_nonblocking(
+                                hub, engine.build_compact_mobile_frame()
+                            )
+                        )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Asymmetric tick loop frame failed")
+    finally:
+        if mobile_broadcast_task is not None and not mobile_broadcast_task.done():
+            mobile_broadcast_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await mobile_broadcast_task
 
 
 def create_app(custom_settings: Optional[AppSettings] = None) -> FastAPI:
@@ -81,6 +105,14 @@ def create_app(custom_settings: Optional[AppSettings] = None) -> FastAPI:
             max_requests=5,
             window_seconds=60.0,
         )
+        app_instance.state.ws_barrage_limiter = SlidingWindowRateLimiter(
+            max_requests=1,
+            window_seconds=1.0,
+        )
+        app_instance.state.ws_batch_limiter = SlidingWindowRateLimiter(
+            max_requests=10,
+            window_seconds=1.0,
+        )
 
         tick_task = asyncio.create_task(
             _asymmetric_tick_loop(
@@ -100,6 +132,17 @@ def create_app(custom_settings: Optional[AppSettings] = None) -> FastAPI:
     app = FastAPI(title="LAN Raffle Interactive Engine", version="1.0.0", lifespan=lifespan)
     # NOTE: 内置 GZip 压缩使手机端离线 H5 首屏传输低于 120KB，千人同时扫码 1 秒内传完
     app.add_middleware(GZipMiddleware, minimum_size=500)
+
+    @app.middleware("http")
+    async def add_media_security_headers(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        """为本地上传的 /media/ 静态资源统一注入 nosniff 安全响应头，防止 MIME 嗅探攻击"""
+        response = await call_next(request)
+        if request.url.path.startswith("/media/"):
+            response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
     app.include_router(admin_router.router)
     app.include_router(stage_router.router)
@@ -129,4 +172,5 @@ app = create_app()
 
 if __name__ == "__main__":
     cfg = get_settings()
-    uvicorn.run("app.main:app", host=cfg.host, port=cfg.port, workers=1, log_level="info")
+    # NOTE: 直接传入 app 实例而非字符串路径，避免 PyInstaller 冻结打包后发生二次导入异常
+    uvicorn.run(app, host=cfg.host, port=cfg.port, workers=1, log_level="info")

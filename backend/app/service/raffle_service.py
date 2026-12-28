@@ -1,3 +1,4 @@
+import asyncio
 import secrets
 from typing import List, Optional, Set
 
@@ -24,6 +25,8 @@ from app.service import auth_service
 _REDEMPTION_ALPHABET: str = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 _CRYPTO_RNG = secrets.SystemRandom()
 _MAX_REDEMPTION_CODE_RETRIES: int = 5
+# NOTE: 单进程异步互斥锁，串行化开奖、缺席补抽与核销，防止导播双击或并发请求导致超抽/重复核销
+_RAFFLE_OP_LOCK = asyncio.Lock()
 logger = get_logger(__name__)
 
 
@@ -220,72 +223,76 @@ async def draw_winners(
     执行服务端权威密码学安全开奖，并自动落盘容灾快照
     """
     auth_service.verify_host_admin(client_host, admin_token, settings)
-    active_session = await session_repo.get_or_create_active_session(db)
-    prize = await raffle_repo.get_prize_tier(db, payload.prize_tier_id)
-    if prize is None or prize.session_id != active_session.id:
-        raise ValueError("所选奖项不存在")
+    async with _RAFFLE_OP_LOCK:
+        active_session = await session_repo.get_or_create_active_session(db)
+        prize = await raffle_repo.get_prize_tier(db, payload.prize_tier_id)
+        if prize is None or prize.session_id != active_session.id:
+            raise ValueError("所选奖项不存在")
 
-    current_valid = await raffle_repo.count_valid_wins_for_tier(db, prize.id)
-    remaining_quota = prize.total_quota - current_valid
-    if remaining_quota <= 0:
-        raise ValueError(f"奖项【{prize.name}】名额已全部抽完")
+        current_valid = await raffle_repo.count_valid_wins_for_tier(db, prize.id)
+        remaining_quota = prize.total_quota - current_valid
+        if remaining_quota <= 0:
+            raise ValueError(f"奖项【{prize.name}】名额已全部抽完")
 
-    requested_count = payload.count if payload.count is not None else prize.batch_size
-    actual_draw_count = min(requested_count, remaining_quota)
+        requested_count = payload.count if payload.count is not None else prize.batch_size
+        actual_draw_count = min(requested_count, remaining_quota)
 
-    eligible = await _filter_eligible_candidates(
-        db=db,
-        session_id=active_session.id,
-        prize=prize,
-        require_currently_online=payload.require_currently_online,
-        online_participant_ids=online_participant_ids,
-        candidate_participant_ids=payload.candidate_participant_ids,
-    )
-    if not eligible:
-        raise ValueError("当前符合条件的可抽取候选人数为 0")
+        eligible = await _filter_eligible_candidates(
+            db=db,
+            session_id=active_session.id,
+            prize=prize,
+            require_currently_online=payload.require_currently_online,
+            online_participant_ids=online_participant_ids,
+            candidate_participant_ids=payload.candidate_participant_ids,
+        )
+        if not eligible:
+            raise ValueError("当前符合条件的可抽取候选人数为 0")
 
-    actual_draw_count = min(actual_draw_count, len(eligible))
-    chosen_people = _crypto_weighted_sample_without_replacement(eligible, actual_draw_count)
+        actual_draw_count = min(actual_draw_count, len(eligible))
+        chosen_people = _crypto_weighted_sample_without_replacement(eligible, actual_draw_count)
 
-    # NOTE: 提前提取纯标量 ID，避免 IntegrityError 回滚使 ORM 实例过期后触发异步懒加载异常
-    session_id: int = active_session.id
-    prize_id: int = prize.id
-    chosen_ids: List[int] = [person.id for person in chosen_people]
-    had_rollback = False
+        # NOTE: 提前提取纯标量 ID，避免 IntegrityError 回滚使 ORM 实例过期后触发异步懒加载异常
+        session_id: int = active_session.id
+        prize_id: int = prize.id
+        chosen_ids: List[int] = [person.id for person in chosen_people]
+        had_rollback = False
 
-    # NOTE: 落库时捕获跨批次核销码唯一索引碰撞，自动回滚并重新生成防伪码重试
-    saved_records: List[WinRecord] = []
-    for attempt in range(_MAX_REDEMPTION_CODE_RETRIES):
-        batch_codes: Set[str] = set()
-        new_records = [
-            WinRecord(
-                session_id=session_id,
-                prize_tier_id=prize_id,
-                participant_id=participant_id,
-                status="valid",
-                redemption_code=_generate_redemption_code(batch_codes),
-            )
-            for participant_id in chosen_ids
+        # NOTE: 落库时捕获跨批次核销码唯一索引碰撞，自动回滚并重新生成防伪码重试
+        saved_records: List[WinRecord] = []
+        for attempt in range(_MAX_REDEMPTION_CODE_RETRIES):
+            batch_codes: Set[str] = set()
+            new_records = [
+                WinRecord(
+                    session_id=session_id,
+                    prize_tier_id=prize_id,
+                    participant_id=participant_id,
+                    status="valid",
+                    redemption_code=_generate_redemption_code(batch_codes),
+                )
+                for participant_id in chosen_ids
+            ]
+            try:
+                saved_records = await raffle_repo.save_win_records(db, new_records, commit=True)
+                break
+            except IntegrityError:
+                await db.rollback()
+                had_rollback = True
+                if attempt == _MAX_REDEMPTION_CODE_RETRIES - 1:
+                    raise RuntimeError("核销码生成多次碰撞，请重试开奖")
+
+        if had_rollback:
+            await db.refresh(prize)
+            for person in chosen_people:
+                await db.refresh(person)
+
+        await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason=f"draw_prize_{prize_id}")
+        logger.info("Raffle draw completed: prize_tier_id=%s count=%s", prize_id, len(saved_records))
+
+        person_map = {p.id: p for p in chosen_people}
+        return [
+            to_winner_admin_view(rec, prize, person_map[rec.participant_id])
+            for rec in saved_records
         ]
-        try:
-            saved_records = await raffle_repo.save_win_records(db, new_records, commit=True)
-            break
-        except IntegrityError:
-            await db.rollback()
-            had_rollback = True
-            if attempt == _MAX_REDEMPTION_CODE_RETRIES - 1:
-                raise RuntimeError("核销码生成多次碰撞，请重试开奖")
-
-    if had_rollback:
-        await db.refresh(prize)
-        for person in chosen_people:
-            await db.refresh(person)
-
-    await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason=f"draw_prize_{prize_id}")
-    logger.info("Raffle draw completed: prize_tier_id=%s count=%s", prize_id, len(saved_records))
-
-    person_map = {p.id: p for p in chosen_people}
-    return [to_winner_admin_view(rec, prize, person_map[rec.participant_id]) for rec in saved_records]
 
 
 async def forfeit_and_redraw(
@@ -300,79 +307,80 @@ async def forfeit_and_redraw(
     现场中奖者缺席时在单事务内原子作废原记录（留痕可查）并自动补抽 1 人
     """
     auth_service.verify_host_admin(client_host, admin_token, settings)
-    active_session = await session_repo.get_or_create_active_session(db)
-    record = await raffle_repo.get_win_record(db, payload.win_record_id)
-    if record is None or record.session_id != active_session.id or record.status != "valid":
-        raise ValueError("该中奖记录不存在或无法作废")
+    async with _RAFFLE_OP_LOCK:
+        active_session = await session_repo.get_or_create_active_session(db)
+        record = await raffle_repo.get_win_record(db, payload.win_record_id)
+        if record is None or record.session_id != active_session.id or record.status != "valid":
+            raise ValueError("该中奖记录不存在或无法作废")
 
-    prize = await raffle_repo.get_prize_tier(db, record.prize_tier_id)
-    if prize is None or prize.session_id != active_session.id:
-        raise ValueError("所选奖项不存在")
+        prize = await raffle_repo.get_prize_tier(db, record.prize_tier_id)
+        if prize is None or prize.session_id != active_session.id:
+            raise ValueError("所选奖项不存在")
 
-    # NOTE: 作废前先校验候补池非空，避免无可补抽人员时误将原有效记录标为作废而丢失原状态
-    eligible = await _filter_eligible_candidates(
-        db=db,
-        session_id=active_session.id,
-        prize=prize,
-        require_currently_online=payload.require_currently_online,
-        online_participant_ids=online_participant_ids,
-    )
-    if not eligible:
-        raise ValueError("当前符合条件的可抽取候选人数为 0")
-
-    replacement_person = _crypto_weighted_sample_without_replacement(eligible, 1)[0]
-    # NOTE: 提前提取纯标量 ID，避免 IntegrityError 回滚使 ORM 实例过期后触发异步懒加载异常
-    session_id: int = active_session.id
-    prize_id: int = prize.id
-    forfeited_record_id: int = record.id
-    replacement_participant_id: int = replacement_person.id
-    saved_replacement: Optional[WinRecord] = None
-    had_rollback = False
-
-    for attempt in range(_MAX_REDEMPTION_CODE_RETRIES):
-        new_record = WinRecord(
-            session_id=session_id,
-            prize_tier_id=prize_id,
-            participant_id=replacement_participant_id,
-            status="valid",
-            redemption_code=_generate_redemption_code(),
+        # NOTE: 作废前先校验候补池非空，避免无可补抽人员时误将原有效记录标为作废而丢失原状态
+        eligible = await _filter_eligible_candidates(
+            db=db,
+            session_id=active_session.id,
+            prize=prize,
+            require_currently_online=payload.require_currently_online,
+            online_participant_ids=online_participant_ids,
         )
-        try:
-            # NOTE: 同一事务内先作废原记录再写入补抽记录，任一步失败整体回滚消除半提交脏状态
-            await raffle_repo.mark_win_forfeited(db, record, commit=False)
-            await raffle_repo.save_win_records(db, [new_record], commit=False)
-            await db.commit()
-            await db.refresh(new_record)
-            saved_replacement = new_record
-            break
-        except IntegrityError:
-            await db.rollback()
-            had_rollback = True
-            refreshed = await raffle_repo.get_win_record(db, forfeited_record_id)
-            if refreshed is None:
-                raise ValueError("该中奖记录不存在或无法作废")
-            record = refreshed
-            if attempt == _MAX_REDEMPTION_CODE_RETRIES - 1:
-                raise RuntimeError("补抽核销码生成多次碰撞，请重试")
-        except Exception:
-            await db.rollback()
-            raise
+        if not eligible:
+            raise ValueError("当前符合条件的可抽取候选人数为 0")
 
-    assert saved_replacement is not None
-    if had_rollback:
-        await db.refresh(prize)
-        await db.refresh(replacement_person)
+        replacement_person = _crypto_weighted_sample_without_replacement(eligible, 1)[0]
+        # NOTE: 提前提取纯标量 ID，避免 IntegrityError 回滚使 ORM 实例过期后触发异步懒加载异常
+        session_id: int = active_session.id
+        prize_id: int = prize.id
+        forfeited_record_id: int = record.id
+        replacement_participant_id: int = replacement_person.id
+        saved_replacement: Optional[WinRecord] = None
+        had_rollback = False
 
-    await snapshot_repo.save_snapshot(
-        db, settings.snapshot_dir, reason=f"forfeit_redraw_{prize_id}"
-    )
-    logger.info(
-        "Win record forfeited and redrawn: forfeited_win_record_id=%s new_win_record_id=%s prize_tier_id=%s",
-        forfeited_record_id,
-        saved_replacement.id,
-        prize_id,
-    )
-    return to_winner_admin_view(saved_replacement, prize, replacement_person)
+        for attempt in range(_MAX_REDEMPTION_CODE_RETRIES):
+            new_record = WinRecord(
+                session_id=session_id,
+                prize_tier_id=prize_id,
+                participant_id=replacement_participant_id,
+                status="valid",
+                redemption_code=_generate_redemption_code(),
+            )
+            try:
+                # NOTE: 同一事务内先作废原记录再写入补抽记录，任一步失败整体回滚消除半提交脏状态
+                await raffle_repo.mark_win_forfeited(db, record, commit=False)
+                await raffle_repo.save_win_records(db, [new_record], commit=False)
+                await db.commit()
+                await db.refresh(new_record)
+                saved_replacement = new_record
+                break
+            except IntegrityError:
+                await db.rollback()
+                had_rollback = True
+                refreshed = await raffle_repo.get_win_record(db, forfeited_record_id)
+                if refreshed is None:
+                    raise ValueError("该中奖记录不存在或无法作废")
+                record = refreshed
+                if attempt == _MAX_REDEMPTION_CODE_RETRIES - 1:
+                    raise RuntimeError("补抽核销码生成多次碰撞，请重试")
+            except Exception:
+                await db.rollback()
+                raise
+
+        assert saved_replacement is not None
+        if had_rollback:
+            await db.refresh(prize)
+            await db.refresh(replacement_person)
+
+        await snapshot_repo.save_snapshot(
+            db, settings.snapshot_dir, reason=f"forfeit_redraw_{prize_id}"
+        )
+        logger.info(
+            "Win record forfeited and redrawn: forfeited_win_record_id=%s new_win_record_id=%s prize_tier_id=%s",
+            forfeited_record_id,
+            saved_replacement.id,
+            prize_id,
+        )
+        return to_winner_admin_view(saved_replacement, prize, replacement_person)
 
 
 async def redeem_winner_code(
@@ -386,19 +394,18 @@ async def redeem_winner_code(
     验证并核销中奖者手机上的 6 位动态防伪核销码
     """
     auth_service.verify_host_admin(client_host, admin_token, settings)
-    active_session = await session_repo.get_or_create_active_session(db)
-    record = await raffle_repo.redeem_by_code(db, active_session.id, payload.redemption_code)
-    if record is None:
-        raise ValueError("核销码无效或已被核销")
+    async with _RAFFLE_OP_LOCK:
+        active_session = await session_repo.get_or_create_active_session(db)
+        record = await raffle_repo.redeem_by_code(db, active_session.id, payload.redemption_code)
 
-    details = await raffle_repo.list_win_details(db, active_session.id, record.participant_id)
-    for rec, prize, person in details:
-        if rec.id == record.id:
-            await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason="redeem_ticket")
-            logger.info(
-                "Win record redeemed: win_record_id=%s prize_tier_id=%s",
-                rec.id,
-                prize.id,
-            )
-            return to_winner_admin_view(rec, prize, person)
-    raise ValueError("核销记录关联详情缺失")
+        details = await raffle_repo.list_win_details(db, active_session.id, record.participant_id)
+        for rec, prize, person in details:
+            if rec.id == record.id:
+                await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason="redeem_ticket")
+                logger.info(
+                    "Win record redeemed: win_record_id=%s prize_tier_id=%s",
+                    rec.id,
+                    prize.id,
+                )
+                return to_winner_admin_view(rec, prize, person)
+        raise ValueError("核销记录关联详情缺失")

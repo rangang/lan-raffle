@@ -72,3 +72,59 @@ export function subscribeThemeSkinSync(onChange?: (skin: ThemeSkin) => void): ()
     window.removeEventListener('storage', handleStorage)
   }
 }
+
+export interface CanvasThemePalette {
+  surface: string
+  surfaceContainer: string
+  surfaceHigh: string
+  surfaceHighest: string
+  primary: string
+  onPrimary: string
+  accentGold: string
+  onSurface: string
+  borderSubtle: string
+  danger: string
+}
+
+const DEFAULT_CANVAS_PALETTE: CanvasThemePalette = {
+  surface: '#14070b',
+  surfaceContainer: '#260f16',
+  surfaceHigh: '#33151e',
+  surfaceHighest: '#421c27',
+  primary: '#f3c6b6',
+  onPrimary: '#2b0d12',
+  accentGold: '#f5d0a9',
+  onSurface: '#faf3f0',
+  borderSubtle: 'rgba(243, 198, 182, 0.36)',
+  danger: '#fb7185',
+}
+
+/**
+ * 从指定容器或根元素的计算样式中实时读取当前皮肤与自定义主题色调色板，供 Canvas / Three.js 动态消费
+ * @param targetEl 优先读取的 DOM 节点（支持捕获容器级内联 --primary 覆盖）
+ * @returns 规范化的调色板对象
+ */
+export function resolveCanvasThemePalette(targetEl?: Element | null): CanvasThemePalette {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return DEFAULT_CANVAS_PALETTE
+  }
+  const el = targetEl ?? document.documentElement
+  const styles = window.getComputedStyle(el)
+  const readVar = (name: string, fallback: string): string => {
+    const val = styles.getPropertyValue(name).trim()
+    return val || fallback
+  }
+
+  return {
+    surface: readVar('--surface', DEFAULT_CANVAS_PALETTE.surface),
+    surfaceContainer: readVar('--surface-container', DEFAULT_CANVAS_PALETTE.surfaceContainer),
+    surfaceHigh: readVar('--surface-high', DEFAULT_CANVAS_PALETTE.surfaceHigh),
+    surfaceHighest: readVar('--surface-highest', DEFAULT_CANVAS_PALETTE.surfaceHighest),
+    primary: readVar('--primary', DEFAULT_CANVAS_PALETTE.primary),
+    onPrimary: readVar('--on-primary', DEFAULT_CANVAS_PALETTE.onPrimary),
+    accentGold: readVar('--accent-gold', readVar('--secondary', DEFAULT_CANVAS_PALETTE.accentGold)),
+    onSurface: readVar('--on-surface', DEFAULT_CANVAS_PALETTE.onSurface),
+    borderSubtle: readVar('--border-subtle', DEFAULT_CANVAS_PALETTE.borderSubtle),
+    danger: readVar('--danger', DEFAULT_CANVAS_PALETTE.danger),
+  }
+}

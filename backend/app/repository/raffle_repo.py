@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import List, Optional, Set, Tuple
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.model.entities import Participant, PrizeTier, WinRecord
@@ -85,8 +85,15 @@ async def mark_win_forfeited(
     record: WinRecord,
     commit: bool = True,
 ) -> WinRecord:
-    """标记缺席弃奖留痕，支持由调用方统一控制事务提交"""
-    record.status = "forfeited"
+    """带状态条件的原子缺席弃奖留痕更新，防止并发重复作废或作废已核销记录"""
+    res = await db.execute(
+        update(WinRecord)
+        .where(WinRecord.id == record.id, WinRecord.status == "valid")
+        .values(status="forfeited")
+        .execution_options(synchronize_session="fetch")
+    )
+    if int(res.rowcount or 0) != 1:
+        raise ValueError("该中奖记录不存在或已被处理，无法重复作废")
     if commit:
         await db.commit()
         await db.refresh(record)
@@ -95,22 +102,32 @@ async def mark_win_forfeited(
     return record
 
 
-async def redeem_by_code(db: AsyncSession, session_id: int, code: str) -> Optional[WinRecord]:
-    """校验并核销 6 位中奖防伪验证码"""
+async def redeem_by_code(db: AsyncSession, session_id: int, code: str) -> WinRecord:
+    """带状态条件的原子核销 6 位中奖防伪验证码，防止并发重复核销"""
     normalized = code.strip().upper()
+    now_utc = datetime.now(timezone.utc)
     res = await db.execute(
+        update(WinRecord)
+        .where(
+            WinRecord.session_id == session_id,
+            WinRecord.redemption_code == normalized,
+            WinRecord.status == "valid",
+        )
+        .values(status="redeemed", redeemed_at=now_utc)
+        .execution_options(synchronize_session="fetch")
+    )
+    if int(res.rowcount or 0) != 1:
+        raise ValueError("核销码无效或已被核销")
+    await db.commit()
+    fetched = await db.execute(
         select(WinRecord).where(
             WinRecord.session_id == session_id,
             WinRecord.redemption_code == normalized,
         )
     )
-    record = res.scalar_one_or_none()
-    if record is None or record.status != "valid":
-        return None
-    record.status = "redeemed"
-    record.redeemed_at = datetime.now(timezone.utc)
-    await db.commit()
-    await db.refresh(record)
+    record = fetched.scalar_one_or_none()
+    if record is None:
+        raise ValueError("核销码无效或已被核销")
     return record
 
 

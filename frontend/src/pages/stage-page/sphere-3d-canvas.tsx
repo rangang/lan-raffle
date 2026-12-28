@@ -2,6 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
 import * as THREE from 'three'
 import type { ParticipantPublic, WinnerPublic } from '../../types/domain'
+import {
+  type CanvasThemePalette,
+  resolveCanvasThemePalette,
+  type ThemeSkin,
+} from '../../utils/theme-skin'
 
 const MAX_VISIBLE_SLOTS = 240
 const MAX_DELTA_SECONDS = 0.05
@@ -11,6 +16,8 @@ const SPOTLIGHT_RAD_PER_SEC = 0.14
 interface Sphere3dCanvasProps {
   participants: ParticipantPublic[]
   spotlightWinners: WinnerPublic[]
+  themeSkin?: ThemeSkin
+  customPrimaryColor?: string | null
   onDismissSpotlight?: () => void
 }
 
@@ -22,36 +29,44 @@ interface CachedSpriteEntry {
 }
 
 /**
- * 绘制 Stitch 变体 B 绛红丝绒 + 玫瑰香槟描边名牌贴图供 Three.js Sprite 复用
+ * 绘制自适应皮肤与自定义主题色的名牌贴图供 Three.js Sprite 复用
  * @param label 主名称
  * @param subLabel 编号与分组
  * @param boosted 是否拥有双倍权重高光
+ * @param palette 当前皮肤与主题色调色板
  * @returns Three.js 纹理对象
  */
-function buildBadgeTexture(label: string, subLabel: string, boosted: boolean): THREE.CanvasTexture {
+function buildBadgeTexture(
+  label: string,
+  subLabel: string,
+  boosted: boolean,
+  palette: CanvasThemePalette,
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas')
   canvas.width = 280
   canvas.height = 116
   const ctx = canvas.getContext('2d')
   if (ctx) {
     const grad = ctx.createLinearGradient(0, 0, 280, 116)
-    grad.addColorStop(0, boosted ? 'rgba(66, 28, 39, 0.96)' : 'rgba(38, 15, 22, 0.92)')
-    grad.addColorStop(1, 'rgba(20, 7, 11, 0.96)')
+    grad.addColorStop(0, boosted ? palette.surfaceHighest : palette.surfaceContainer)
+    grad.addColorStop(1, palette.surface)
 
     ctx.fillStyle = grad
-    ctx.strokeStyle = boosted ? '#f5d0a9' : 'rgba(243, 198, 182, 0.52)'
+    ctx.strokeStyle = boosted ? palette.accentGold : palette.primary
     ctx.lineWidth = boosted ? 3 : 2
     ctx.beginPath()
     ctx.roundRect(4, 4, 272, 108, 14)
     ctx.fill()
+    ctx.globalAlpha = boosted ? 0.96 : 0.62
     ctx.stroke()
+    ctx.globalAlpha = 1
 
-    ctx.fillStyle = '#faf3f0'
+    ctx.fillStyle = palette.onSurface
     ctx.font = '600 30px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
     ctx.textAlign = 'center'
     ctx.fillText(label.slice(0, 8), 140, 54)
 
-    ctx.fillStyle = boosted ? '#f5d0a9' : '#f3c6b6'
+    ctx.fillStyle = boosted ? palette.accentGold : palette.primary
     ctx.font = '500 18px ui-monospace, SFMono-Regular, monospace'
     ctx.fillText(subLabel.slice(0, 16), 140, 88)
   }
@@ -80,8 +95,11 @@ function disposeSpriteEntry(entry: CachedSpriteEntry): void {
 export function Sphere3dCanvas({
   participants,
   spotlightWinners,
+  themeSkin,
+  customPrimaryColor,
   onDismissSpotlight,
 }: Sphere3dCanvasProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const confettiRef = useRef<HTMLCanvasElement | null>(null)
   const overlayRef = useRef<HTMLDivElement | null>(null)
@@ -90,98 +108,119 @@ export function Sphere3dCanvas({
   const cacheRef = useRef<Map<string, CachedSpriteEntry>>(new Map())
   const hasSpotlightRef = useRef<boolean>(spotlightWinners.length > 0)
   const [webglFailed, setWebglFailed] = useState<boolean>(false)
+  const [themePalette, setThemePalette] = useState<CanvasThemePalette>(() =>
+    resolveCanvasThemePalette(),
+  )
+
+  // NOTE: 皮肤或自定义主题色变化时刷新计算色调色板，驱动 3D 铭牌、双轨星环与礼花同步换肤
+  useEffect(() => {
+    setThemePalette(resolveCanvasThemePalette(rootRef.current))
+  }, [themeSkin, customPrimaryColor])
 
   useEffect(() => {
     hasSpotlightRef.current = spotlightWinners.length > 0
-    if (cameraRef.current) {
-      // NOTE: 开奖瞬间由 GSAP 平滑推进镜头增强舞台沉浸感，收起时拉回巡航视距
-      gsap.to(cameraRef.current.position, {
-        z: spotlightWinners.length > 0 ? 336 : 420,
-        duration: 0.8,
-        ease: 'power3.out',
-      })
+    if (!cameraRef.current) return undefined
+    // NOTE: 开奖瞬间由 GSAP 平滑推进镜头增强舞台沉浸感，收起或卸载时销毁 tween 防泄漏
+    const cameraTween = gsap.to(cameraRef.current.position, {
+      z: spotlightWinners.length > 0 ? 336 : 420,
+      duration: 0.8,
+      ease: 'power3.out',
+    })
+    return () => {
+      cameraTween.kill()
     }
   }, [spotlightWinners.length])
 
-  // NOTE: 中奖铭牌 GSAP 错峰弹性入场 + 玫瑰香槟金礼花粒子绽放
+  // NOTE: 中奖铭牌 GSAP 错峰弹性入场 + 主题色礼花粒子绽放（全部 tween 与 RAF 在 cleanup 中严格销毁）
   useEffect(() => {
     if (spotlightWinners.length === 0) return undefined
 
+    let cardsTween: gsap.core.Tween | null = null
     const overlayEl = overlayRef.current
     if (overlayEl) {
       const cards = overlayEl.querySelectorAll('.winner-plaque-card')
-      gsap.fromTo(
-        cards,
-        { opacity: 0, y: 36, scale: 0.88 },
-        {
-          opacity: 1,
-          y: 0,
-          scale: 1,
-          duration: 0.65,
-          stagger: 0.1,
-          ease: 'back.out(1.4)',
-        },
-      )
+      if (cards.length > 0) {
+        cardsTween = gsap.fromTo(
+          cards,
+          { opacity: 0, y: 36, scale: 0.88 },
+          {
+            opacity: 1,
+            y: 0,
+            scale: 1,
+            duration: 0.65,
+            stagger: 0.1,
+            ease: 'back.out(1.4)',
+          },
+        )
+      }
     }
 
     const canvas = confettiRef.current
-    if (!canvas) return undefined
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return undefined
-
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
-    const width = canvas.clientWidth || window.innerWidth
-    const height = canvas.clientHeight || window.innerHeight
-    canvas.width = width * dpr
-    canvas.height = height * dpr
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-
-    const palette = ['#f3c6b6', '#f5d0a9', '#faf3f0', '#d99b88', '#fb7185']
-    const sparks = Array.from({ length: 76 }, () => {
-      const angle = Math.random() * Math.PI * 2
-      const speed = 2.2 + Math.random() * 6.5
-      return {
-        x: width / 2,
-        y: height * 0.44,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 2.6,
-        size: 2.5 + Math.random() * 4.5,
-        color: palette[Math.floor(Math.random() * palette.length)],
-        alpha: 1,
-      }
-    })
-
+    const ctx = canvas?.getContext('2d') ?? null
     let rafId = 0
-    const tickConfetti = () => {
-      ctx.clearRect(0, 0, width, height)
-      let alive = false
-      for (const s of sparks) {
-        s.x += s.vx
-        s.y += s.vy
-        s.vy += 0.12
-        s.vx *= 0.985
-        s.alpha -= 0.012
-        if (s.alpha > 0.02) {
-          alive = true
-          ctx.save()
-          ctx.globalAlpha = s.alpha
-          ctx.fillStyle = s.color
-          ctx.beginPath()
-          ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2)
-          ctx.fill()
-          ctx.restore()
+
+    if (canvas && ctx) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const width = canvas.clientWidth || window.innerWidth
+      const height = canvas.clientHeight || window.innerHeight
+      canvas.width = width * dpr
+      canvas.height = height * dpr
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+      const palette = [
+        themePalette.primary,
+        themePalette.accentGold,
+        themePalette.onSurface,
+        themePalette.danger,
+      ]
+      const sparks = Array.from({ length: 76 }, () => {
+        const angle = Math.random() * Math.PI * 2
+        const speed = 2.2 + Math.random() * 6.5
+        return {
+          x: width / 2,
+          y: height * 0.44,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 2.6,
+          size: 2.5 + Math.random() * 4.5,
+          color: palette[Math.floor(Math.random() * palette.length)],
+          alpha: 1,
+        }
+      })
+
+      const tickConfetti = () => {
+        ctx.clearRect(0, 0, width, height)
+        let alive = false
+        for (const s of sparks) {
+          s.x += s.vx
+          s.y += s.vy
+          s.vy += 0.12
+          s.vx *= 0.985
+          s.alpha -= 0.012
+          if (s.alpha > 0.02) {
+            alive = true
+            ctx.save()
+            ctx.globalAlpha = s.alpha
+            ctx.fillStyle = s.color
+            ctx.beginPath()
+            ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.restore()
+          }
+        }
+        if (alive) {
+          rafId = window.requestAnimationFrame(tickConfetti)
         }
       }
-      if (alive) {
-        rafId = window.requestAnimationFrame(tickConfetti)
-      }
+      rafId = window.requestAnimationFrame(tickConfetti)
     }
-    rafId = window.requestAnimationFrame(tickConfetti)
 
     return () => {
-      window.cancelAnimationFrame(rafId)
+      cardsTween?.kill()
+      if (rafId) {
+        window.cancelAnimationFrame(rafId)
+      }
     }
-  }, [spotlightWinners])
+  }, [spotlightWinners, themePalette])
 
   const visibleSlice = useMemo(() => {
     if (participants.length <= MAX_VISIBLE_SLOTS) {
@@ -311,15 +350,16 @@ export function Sphere3dCanvas({
       }
     })
 
+    const paletteSig = `${themePalette.surface}|${themePalette.surfaceContainer}|${themePalette.surfaceHighest}|${themePalette.primary}|${themePalette.accentGold}|${themePalette.onSurface}`
     const count = items.length
     const radius = 186
     for (let i = 0; i < count; i += 1) {
       const item = items[i]
-      const signature = `${item.label}|${item.subLabel}|${item.boosted ? '2' : '1'}`
+      const signature = `${item.label}|${item.subLabel}|${item.boosted ? '2' : '1'}|${paletteSig}`
       let entry = cache.get(item.key)
 
       if (!entry) {
-        const texture = buildBadgeTexture(item.label, item.subLabel, item.boosted)
+        const texture = buildBadgeTexture(item.label, item.subLabel, item.boosted, themePalette)
         const material = new THREE.SpriteMaterial({ map: texture })
         const sprite = new THREE.Sprite(material)
         sprite.scale.set(48, 20, 1)
@@ -327,7 +367,7 @@ export function Sphere3dCanvas({
         entry = { signature, texture, material, sprite }
         cache.set(item.key, entry)
       } else if (entry.signature !== signature) {
-        const nextTexture = buildBadgeTexture(item.label, item.subLabel, item.boosted)
+        const nextTexture = buildBadgeTexture(item.label, item.subLabel, item.boosted, themePalette)
         entry.material.map = nextTexture
         entry.material.needsUpdate = true
         entry.texture.dispose()
@@ -343,11 +383,11 @@ export function Sphere3dCanvas({
         radius * Math.cos(phi),
       )
     }
-  }, [visibleSlice, webglFailed])
+  }, [visibleSlice, webglFailed, themePalette])
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: 'calc(100vh - 82px)' }}>
-      {/* Stitch 变体 B 玫瑰香槟双轨星环与球心柔光 */}
+    <div ref={rootRef} style={{ position: 'relative', width: '100%', height: 'calc(100vh - 82px)' }}>
+      {/* 双轨星环与球心柔光（随三套皮肤与自定义主题色动态变色） */}
       <div
         className="sphere-core-glow"
         style={{
@@ -358,7 +398,7 @@ export function Sphere3dCanvas({
           width: 340,
           height: 340,
           borderRadius: '50%',
-          border: '1px solid rgba(243, 198, 182, 0.2)',
+          border: '1px solid var(--border-subtle)',
           pointerEvents: 'none',
         }}
       />
@@ -379,14 +419,14 @@ export function Sphere3dCanvas({
       >
         <defs>
           <linearGradient id="roseOrbit1" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#F3C6B6" stopOpacity="0.72" />
-            <stop offset="50%" stopColor="#D99B88" stopOpacity="0.16" />
-            <stop offset="100%" stopColor="#F5D0A9" stopOpacity="0.58" />
+            <stop offset="0%" stopColor={themePalette.primary} stopOpacity="0.72" />
+            <stop offset="50%" stopColor={themePalette.primary} stopOpacity="0.16" />
+            <stop offset="100%" stopColor={themePalette.accentGold} stopOpacity="0.58" />
           </linearGradient>
           <linearGradient id="roseOrbit2" x1="100%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#F5D0A9" stopOpacity="0.52" />
-            <stop offset="50%" stopColor="#D99B88" stopOpacity="0.08" />
-            <stop offset="100%" stopColor="#F3C6B6" stopOpacity="0.48" />
+            <stop offset="0%" stopColor={themePalette.accentGold} stopOpacity="0.52" />
+            <stop offset="50%" stopColor={themePalette.primary} stopOpacity="0.08" />
+            <stop offset="100%" stopColor={themePalette.primary} stopOpacity="0.48" />
           </linearGradient>
         </defs>
         <ellipse
@@ -408,10 +448,10 @@ export function Sphere3dCanvas({
           strokeWidth="1"
           strokeDasharray="6 6"
         />
-        <circle cx="152" cy="148" r="3" fill="#F3C6B6" fillOpacity="0.85" />
-        <circle cx="742" cy="296" r="3.5" fill="#F5D0A9" fillOpacity="0.85" />
-        <circle cx="668" cy="118" r="2" fill="#F5D0A9" fillOpacity="0.65" />
-        <circle cx="218" cy="340" r="2.5" fill="#F3C6B6" fillOpacity="0.65" />
+        <circle cx="152" cy="148" r="3" fill={themePalette.primary} fillOpacity="0.85" />
+        <circle cx="742" cy="296" r="3.5" fill={themePalette.accentGold} fillOpacity="0.85" />
+        <circle cx="668" cy="118" r="2" fill={themePalette.accentGold} fillOpacity="0.65" />
+        <circle cx="218" cy="340" r="2.5" fill={themePalette.primary} fillOpacity="0.65" />
       </svg>
 
       {webglFailed ? (
@@ -445,7 +485,7 @@ export function Sphere3dCanvas({
             alignItems: 'center',
             justifyContent: 'center',
             background:
-              'radial-gradient(circle at 50% 42%, rgba(59, 25, 33, 0.86) 0%, rgba(20, 7, 11, 0.95) 72%)',
+              'radial-gradient(circle at 50% 42%, var(--surface-glass) 0%, var(--surface-glass-deep) 72%)',
             backdropFilter: 'blur(14px)',
             padding: 32,
           }}
@@ -485,9 +525,9 @@ export function Sphere3dCanvas({
                 maxWidth: 260,
                 borderRadius: 14,
                 objectFit: 'contain',
-                border: '1.5px solid rgba(243, 198, 182, 0.65)',
-                boxShadow: '0 8px 28px rgba(243, 198, 182, 0.24)',
-                background: 'rgba(20, 7, 11, 0.55)',
+                border: '1.5px solid var(--border-subtle)',
+                boxShadow: '0 8px 28px color-mix(in srgb, var(--primary) 24%, transparent)',
+                background: 'var(--surface-glass-deep)',
                 marginBottom: 14,
               }}
             />
@@ -528,7 +568,7 @@ export function Sphere3dCanvas({
                   padding: '28px 30px',
                   borderRadius: 20,
                   textAlign: 'center',
-                  borderColor: 'rgba(243, 198, 182, 0.62)',
+                  borderColor: 'var(--border-subtle)',
                 }}
               >
                 <div

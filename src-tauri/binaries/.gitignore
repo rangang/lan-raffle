@@ -1,0 +1,4 @@
+# 忽略 PyInstaller 生成的各平台边车二进制与开发期自动生成的占位文件
+lan-raffle-backend
+lan-raffle-backend.exe
+lan-raffle-backend-*

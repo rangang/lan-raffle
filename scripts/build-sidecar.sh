@@ -13,8 +13,10 @@ if [[ -x "${ROOT_DIR}/.venv/bin/pyinstaller" ]]; then
   PYINSTALLER_BIN="${ROOT_DIR}/.venv/bin/pyinstaller"
 elif [[ -x "${ROOT_DIR}/.venv/Scripts/pyinstaller.exe" ]]; then
   PYINSTALLER_BIN="${ROOT_DIR}/.venv/Scripts/pyinstaller.exe"
+elif command -v pyinstaller >/dev/null 2>&1; then
+  PYINSTALLER_BIN="$(command -v pyinstaller)"
 else
-  echo "[错误] 未在项目虚拟环境中找到 PyInstaller（${ROOT_DIR}/.venv/bin/pyinstaller）。" >&2
+  echo "[错误] 未在项目虚拟环境或 PATH 中找到 PyInstaller（${ROOT_DIR}/.venv/bin/pyinstaller）。" >&2
   echo "请先激活虚拟环境并安装：" >&2
   echo "  .venv/bin/pip install pyinstaller   # macOS / Linux" >&2
   echo "  pip install pyinstaller             # 已激活虚拟环境" >&2
@@ -46,6 +48,7 @@ mkdir -p "${BINARIES_DIR}" "${BUILD_WORK_DIR}" "${SPEC_DIR}"
 
 echo "[Sidecar] 开始使用 PyInstaller 打包单文件后端（目标平台：${TARGET_TRIPLE}）..."
 
+# NOTE: 显式声明 Uvicorn 动态协议模块、FastAPI 表单解析、Excel 读写与异步 SQLite 驱动，防止冻结后运行时缺包
 "${PYINSTALLER_BIN}" \
   --noconfirm \
   --clean \
@@ -57,12 +60,28 @@ echo "[Sidecar] 开始使用 PyInstaller 打包单文件后端（目标平台：
   --specpath "${SPEC_DIR}" \
   --hidden-import "app.main" \
   --hidden-import "uvicorn.logging" \
+  --hidden-import "uvicorn.loops" \
   --hidden-import "uvicorn.loops.auto" \
+  --hidden-import "uvicorn.loops.asyncio" \
+  --hidden-import "uvicorn.protocols" \
+  --hidden-import "uvicorn.protocols.http" \
   --hidden-import "uvicorn.protocols.http.auto" \
+  --hidden-import "uvicorn.protocols.http.h11_impl" \
+  --hidden-import "uvicorn.protocols.websockets" \
   --hidden-import "uvicorn.protocols.websockets.auto" \
+  --hidden-import "uvicorn.protocols.websockets.websockets_impl" \
+  --hidden-import "uvicorn.lifespan" \
   --hidden-import "uvicorn.lifespan.on" \
-  --hidden-import "aiosqlite" \
+  --hidden-import "h11" \
+  --hidden-import "websockets" \
+  --hidden-import "multipart" \
+  --hidden-import "python_multipart" \
+  --hidden-import "openpyxl" \
+  --hidden-import "psutil" \
+  --hidden-import "sqlalchemy.dialects.sqlite" \
   --hidden-import "sqlalchemy.dialects.sqlite.aiosqlite" \
+  --hidden-import "aiosqlite" \
+  --hidden-import "greenlet" \
   "${BACKEND_DIR}/app/main.py"
 
 # 同时拷贝一份带 Target Triple 后缀的产物，兼容 Tauri externalBin 与直接同名拉起双约定

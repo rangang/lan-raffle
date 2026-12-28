@@ -14,7 +14,12 @@ import type {
   VisualTheme,
   WinnerPublic,
 } from '../../types/domain'
-import { applyThemeSkin, loadSavedThemeSkin, subscribeThemeSkinSync } from '../../utils/theme-skin'
+import {
+  applyThemeSkin,
+  loadSavedThemeSkin,
+  subscribeThemeSkinSync,
+  type ThemeSkin,
+} from '../../utils/theme-skin'
 import { LuckyWheelCanvas } from './lucky-wheel-canvas'
 import { QrJoinOverlay } from './qr-join-overlay'
 import { Sphere3dCanvas } from './sphere-3d-canvas'
@@ -72,6 +77,7 @@ export default function StagePage() {
   const [participants, setParticipants] = useState<ParticipantPublic[]>([])
   const [prizes, setPrizes] = useState<PrizeTierItem[]>([])
   const [visualTheme, setVisualTheme] = useState<VisualTheme>('sphere_3d')
+  const [themeSkin, setThemeSkin] = useState<ThemeSkin>(() => loadSavedThemeSkin())
   const [spotlightWinners, setSpotlightWinners] = useState<WinnerPublic[]>([])
   const [customConfig, setCustomConfig] = useState<CustomBrandingConfig | null>(null)
   const { renderedState: gameState, scheduleUpdate: scheduleGameUpdate } =
@@ -81,6 +87,8 @@ export default function StagePage() {
   const hasConnectedOnceRef = useRef<boolean>(false)
   const prevWinnerSigRef = useRef<string>('')
   const prevActiveGameRef = useRef<ActiveGameType | null>(null)
+  const userLockedThemeRef = useRef<boolean>(false)
+  const lastSyncedPrizeIdRef = useRef<number | null>(null)
 
   const audioSources = useMemo(
     () => ({
@@ -110,8 +118,12 @@ export default function StagePage() {
   }, [ambientRunning, masterMuted, setMasterMuted, toggleAmbientPulse])
 
   useEffect(() => {
-    applyThemeSkin(loadSavedThemeSkin())
-    return subscribeThemeSkinSync()
+    const initialSkin = loadSavedThemeSkin()
+    applyThemeSkin(initialSkin)
+    setThemeSkin(initialSkin)
+    return subscribeThemeSkinSync((nextSkin) => {
+      setThemeSkin(nextSkin)
+    })
   }, [])
 
   useEffect(() => {
@@ -150,8 +162,16 @@ export default function StagePage() {
       setParticipants(data.participants)
       setPrizes(data.prizes)
       setCustomConfig(data.custom_config ?? null)
-      if (data.prizes[0]) {
-        setVisualTheme(data.prizes[0].visual_theme)
+      const nextActivePrize =
+        data.prizes.find((p) => p.drawn_count < p.total_quota) ?? data.prizes[0] ?? null
+      // NOTE: 仅在首次初始化或切换至新奖项且主持人未手动锁定大屏模式时同步视觉主题，防止 session_updated/roster_refreshed 覆写手动选择
+      if (nextActivePrize) {
+        const isFirstSync = lastSyncedPrizeIdRef.current === null
+        const prizeChanged = nextActivePrize.id !== lastSyncedPrizeIdRef.current
+        if (isFirstSync || (prizeChanged && !userLockedThemeRef.current)) {
+          setVisualTheme(nextActivePrize.visual_theme)
+        }
+        lastSyncedPrizeIdRef.current = nextActivePrize.id
       }
       updateGameState(data.game)
     } catch {
@@ -264,8 +284,8 @@ export default function StagePage() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          borderBottom: '1px solid rgba(74, 35, 45, 0.65)',
-          background: 'linear-gradient(180deg, rgba(20, 7, 11, 0.9) 0%, rgba(20, 7, 11, 0.35) 100%)',
+          borderBottom: '1px solid var(--outline-variant)',
+          background: 'linear-gradient(180deg, var(--surface-glass-deep) 0%, transparent 100%)',
           position: 'relative',
           zIndex: 20,
         }}
@@ -399,11 +419,18 @@ export default function StagePage() {
         {gameState.active_game !== 'idle' ? (
           <StageGameArena game={gameState} />
         ) : visualTheme === 'lucky_wheel' ? (
-          <LuckyWheelCanvas participants={participants} spotlightWinners={spotlightWinners} />
+          <LuckyWheelCanvas
+            participants={participants}
+            spotlightWinners={spotlightWinners}
+            themeSkin={themeSkin}
+            customPrimaryColor={customConfig?.custom_primary_color}
+          />
         ) : (
           <Sphere3dCanvas
             participants={participants}
             spotlightWinners={spotlightWinners}
+            themeSkin={themeSkin}
+            customPrimaryColor={customConfig?.custom_primary_color}
             onDismissSpotlight={() => setSpotlightWinners([])}
           />
         )}
@@ -438,7 +465,10 @@ export default function StagePage() {
             type="button"
             className={`btn ${visualTheme === 'sphere_3d' ? 'btn-primary' : 'btn-ghost'}`}
             style={{ borderRadius: 999, padding: '7px 18px' }}
-            onClick={() => setVisualTheme('sphere_3d')}
+            onClick={() => {
+              userLockedThemeRef.current = true
+              setVisualTheme('sphere_3d')
+            }}
           >
             3D 星河球体
           </button>
@@ -446,7 +476,10 @@ export default function StagePage() {
             type="button"
             className={`btn ${visualTheme === 'lucky_wheel' ? 'btn-primary' : 'btn-ghost'}`}
             style={{ borderRadius: 999, padding: '7px 18px' }}
-            onClick={() => setVisualTheme('lucky_wheel')}
+            onClick={() => {
+              userLockedThemeRef.current = true
+              setVisualTheme('lucky_wheel')
+            }}
           >
             幸运大转盘
           </button>
