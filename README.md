@@ -114,3 +114,29 @@ cd src-tauri && cargo check && cargo check --release
 | **3. 企业级多 AP 部署** | 按 **单台企业级双频 AP 承载 ≤ 80~100 并发终端** 规划数量（1,000 人建议 10~12 台 AP），优先引导至 **5GHz** 频段、交错规划不重叠信道，并确保 AP 间放通至抽奖主机的局域网互通（勿对主机 IP 开启 AP 隔离）。 | 普通家用路由器或单台 AP 在 100+ 并发 WebSocket 连接下极易出现 NAT 表满、空口拥塞与频繁掉线。 |
 
 > **现场演练建议**：正式开场前至少提前 2 小时完成网线直连与 `/22` 地址池核验，并在导播主控台运行内置「千人协程压测器」确认主机 CPU/内存与大屏渲染帧率均处于健康区间。
+
+---
+
+## 四、自动更新与 GitHub Actions 多平台打包发布
+
+本应用集成 **Tauri v2 原生签名自动更新（`tauri-plugin-updater`）** 与 **GitHub Actions 全自动多平台打包发布流水线**（覆盖 macOS Apple Silicon、macOS Intel 与 Windows x64）。
+
+### 1. 自动更新机制（离线现场零干扰）
+- **启动静默检查**：桌面端启动 4 秒后在后台低优先级检查 GitHub Releases 最新版本；在纯离线局域网环境下自动静默忽略，**绝不弹窗、绝不阻塞现场启动与抽奖**。
+- **导播台一键升级**：在导播台「运维与设置 -> 软件版本与自动更新」中可随时手动检查更新、查看版本说明与下载进度条，并一键下载签名更新包、优雅释放 Python 边车后自动重启。
+
+### 2. 首次配置签名私钥（GitHub Secrets）
+在 GitHub 仓库 `Settings -> Secrets and variables -> Actions -> New repository secret` 中添加：
+- `TAURI_SIGNING_PRIVATE_KEY`：粘贴本机 `~/.tauri/lan-raffle.key` 的完整内容（切勿提交至代码仓库）。
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：若生成私钥时设置了密码则填写，无密码可留空或不配置。
+
+### 3. 一键发版流程
+1. 同步更新 `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 与 `frontend/package.json` 中的版本号（例如 `1.0.1`）。
+2. 提交并推送版本 Tag，即可自动触发 `.github/workflows/release.yml` 完成全量测试、三端 Sidecar 编译、安装包签名、生成 `latest.json` 并发布至 GitHub Releases：
+
+```bash
+git tag v1.0.1
+git push origin main --tags
+```
+
+也可以在 GitHub 仓库的 **Actions -> 构建与发布桌面端（Release）-> Run workflow** 中手动触发构建发布。

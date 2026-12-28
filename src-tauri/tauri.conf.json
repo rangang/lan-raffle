@@ -26,6 +26,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "externalBin": ["binaries/lan-raffle-backend"],
     "resources": {
       "../frontend/dist": "frontend_dist"
@@ -38,5 +39,13 @@
       "icons/icon.ico",
       "icons/icon.png"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJFQzJFN0QwMDk1MEMxNDQKUldSRXdWQUowT2ZDTHVKVVluK3lZSEkzSWMrb2grTTF4VmRPRFdWTVYzSTRQZndkWUhId2V2MzMK",
+      "endpoints": [
+        "https://github.com/rangang/lan-raffle/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

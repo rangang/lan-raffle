@@ -1,12 +1,18 @@
 use rand::{distributions::Alphanumeric, Rng};
+use serde::Serialize;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::Mutex;
-use tauri::{
-    AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex,
 };
+use std::time::Duration;
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+use tauri_plugin_updater::UpdaterExt;
 
 /// 与 build.rs 约定的开发期占位边车文件头；命中时忽略该文件并回退至项目 .venv 启动
 const DEV_PLACEHOLDER_PREFIX: &[u8] = b"# DEV_PLACEHOLDER_SIDECAR";
@@ -62,6 +68,242 @@ impl SidecarGuard {
             }
         }
     }
+
+    /// 供自动更新重启前显式调用，优雅释放 Python 边车进程与 8765 端口
+    fn stop(&self) {
+        self.shutdown();
+    }
+}
+
+/// 应用更新检查结果（用于前端展示版本变更信息与缓存状态）
+#[derive(Debug, Clone, Serialize)]
+struct UpdateCheckResult {
+    current_version: String,
+    available: bool,
+    version: Option<String>,
+    notes: Option<String>,
+    pub_date: Option<String>,
+}
+
+/// 自动更新下载与安装进度事件载荷
+#[derive(Debug, Clone, Serialize)]
+struct UpdateProgressEvent {
+    stage: String,
+    downloaded: u64,
+    total: Option<u64>,
+    percent: Option<f64>,
+}
+
+/// 缓存最近一次更新检查结果，供前端页面挂载后即时读取
+#[derive(Default)]
+struct UpdaterState {
+    cached: Mutex<Option<UpdateCheckResult>>,
+}
+
+impl UpdaterState {
+    /// 读取缓存的最近一次更新检查结果
+    fn get(&self) -> Option<UpdateCheckResult> {
+        self.cached.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    /// 写入最新的更新检查结果
+    fn set(&self, result: UpdateCheckResult) {
+        if let Ok(mut guard) = self.cached.lock() {
+            *guard = Some(result);
+        }
+    }
+}
+
+/// 将 updater 插件原始错误转换为面向年会现场用户的友好中文提示（保留原始简要原因）
+fn format_updater_error(err: &impl std::fmt::Display) -> String {
+    let raw = err.to_string();
+    let lower = raw.to_ascii_lowercase();
+    let is_network_error = lower.contains("dns")
+        || lower.contains("connect")
+        || lower.contains("network")
+        || lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("error sending request")
+        || lower.contains("offline")
+        || lower.contains("unreachable");
+
+    if is_network_error {
+        format!("无法连接更新服务器，当前可能处于纯离线局域网环境（原因：{raw}）")
+    } else {
+        format!("检查更新失败，请稍后重试（原因：{raw}）")
+    }
+}
+
+/// 获取当前桌面端应用版本号
+#[tauri::command]
+fn get_app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+/// 获取启动静默检查或上次手动检查缓存的更新结果
+#[tauri::command]
+fn get_cached_update(state: State<'_, UpdaterState>) -> Option<UpdateCheckResult> {
+    state.get()
+}
+
+/// 手动触发一次原生更新检查，并将结果写入缓存
+#[tauri::command]
+async fn check_app_update(
+    app: AppHandle,
+    state: State<'_, UpdaterState>,
+) -> Result<UpdateCheckResult, String> {
+    let current_version = app.package_info().version.to_string();
+    let updater = app
+        .updater()
+        .map_err(|err| format!("初始化更新器失败（原因：{err}）"))?;
+
+    let check_outcome = updater
+        .check()
+        .await
+        .map_err(|err| format_updater_error(&err))?;
+
+    let result = match check_outcome {
+        Some(update) => UpdateCheckResult {
+            current_version,
+            available: true,
+            version: Some(update.version.clone()),
+            notes: update.body.clone(),
+            pub_date: update.date.map(|d| d.to_string()),
+        },
+        None => UpdateCheckResult {
+            current_version,
+            available: false,
+            version: None,
+            notes: None,
+            pub_date: None,
+        },
+    };
+
+    state.set(result.clone());
+    Ok(result)
+}
+
+/// 下载并安装新版本，安装完成后优雅释放 Python 边车并自动重启客户端
+#[tauri::command]
+async fn install_app_update(
+    app: AppHandle,
+    sidecar: State<'_, SidecarGuard>,
+) -> Result<(), String> {
+    let updater = app
+        .updater()
+        .map_err(|err| format!("初始化更新器失败（原因：{err}）"))?;
+
+    let update = updater
+        .check()
+        .await
+        .map_err(|err| format_updater_error(&err))?
+        .ok_or_else(|| "当前已是最新版本，无需更新".to_string())?;
+
+    let downloaded = Arc::new(AtomicU64::new(0));
+    let total_size = Arc::new(AtomicU64::new(0));
+
+    let chunk_downloaded = Arc::clone(&downloaded);
+    let chunk_total = Arc::clone(&total_size);
+    let progress_app = app.clone();
+
+    let finish_downloaded = Arc::clone(&downloaded);
+    let finish_total = Arc::clone(&total_size);
+    let finished_app = app.clone();
+
+    update
+        .download_and_install(
+            move |chunk_length, content_length| {
+                let current = chunk_downloaded
+                    .fetch_add(chunk_length as u64, Ordering::Relaxed)
+                    .saturating_add(chunk_length as u64);
+                if let Some(total) = content_length {
+                    chunk_total.store(total, Ordering::Relaxed);
+                }
+                let percent = content_length.filter(|&total| total > 0).map(|total| {
+                    ((current as f64 / total as f64) * 100.0).min(100.0)
+                });
+                let _ = progress_app.emit(
+                    "app-update-progress",
+                    UpdateProgressEvent {
+                        stage: "downloading".to_string(),
+                        downloaded: current,
+                        total: content_length,
+                        percent,
+                    },
+                );
+            },
+            move || {
+                let current = finish_downloaded.load(Ordering::Relaxed);
+                let stored_total = finish_total.load(Ordering::Relaxed);
+                let resolved_total = if stored_total > 0 {
+                    Some(stored_total)
+                } else {
+                    Some(current)
+                };
+                let _ = finished_app.emit(
+                    "app-update-progress",
+                    UpdateProgressEvent {
+                        stage: "installing".to_string(),
+                        downloaded: current,
+                        total: resolved_total,
+                        percent: Some(100.0),
+                    },
+                );
+            },
+        )
+        .await
+        .map_err(|err| format!("下载或安装更新失败（原因：{err}）"))?;
+
+    // NOTE: 重启前必须先停止 Python 边车释放 8765 端口，避免新进程启动时端口冲突
+    sidecar.stop();
+
+    let final_downloaded = downloaded.load(Ordering::Relaxed);
+    let final_total = total_size.load(Ordering::Relaxed);
+    let _ = app.emit(
+        "app-update-progress",
+        UpdateProgressEvent {
+            stage: "restarting".to_string(),
+            downloaded: final_downloaded,
+            total: Some(if final_total > 0 {
+                final_total
+            } else {
+                final_downloaded
+            }),
+            percent: Some(100.0),
+        },
+    );
+
+    app.restart();
+}
+
+/// 启动后延迟 4 秒在后台静默检查更新；离线或任何网络错误均完全忽略，避免干扰现场使用
+fn spawn_silent_startup_update_check(app_handle: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        // 使用 spawn_blocking 执行延迟等待，避免阻塞异步运行时工作线程
+        let _ = tauri::async_runtime::spawn_blocking(|| {
+            std::thread::sleep(Duration::from_secs(4));
+        })
+        .await;
+
+        let Ok(updater) = app_handle.updater() else {
+            return;
+        };
+
+        let Ok(Some(update)) = updater.check().await else {
+            return;
+        };
+
+        let result = UpdateCheckResult {
+            current_version: app_handle.package_info().version.to_string(),
+            available: true,
+            version: Some(update.version.clone()),
+            notes: update.body.clone(),
+            pub_date: update.date.map(|d| d.to_string()),
+        };
+
+        app_handle.state::<UpdaterState>().set(result.clone());
+        let _ = app_handle.emit("app-update-available", result);
+    });
 }
 
 impl Drop for SidecarGuard {
@@ -503,10 +745,13 @@ pub fn run() {
     let setup_token = random_token.clone();
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(SidecarGuard {
             bootstrap_token: random_token,
             child_proc: Mutex::new(None),
         })
+        .manage(UpdaterState::default())
         .setup(move |app| {
             // 在 setup 阶段通过 AppHandle 解析 app_data_dir 与 resource_dir 后启动边车
             let child = spawn_fastapi_backend(app.handle(), &setup_token);
@@ -514,11 +759,18 @@ pub fn run() {
 
             #[cfg(not(debug_assertions))]
             navigate_console_to_local_backend(app.handle().clone());
+
+            // 启动后台低优先级静默更新检查（离线场景自动静默跳过）
+            spawn_silent_startup_update_check(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_bootstrap_token,
-            open_stage_on_secondary_monitor
+            open_stage_on_secondary_monitor,
+            get_app_version,
+            get_cached_update,
+            check_app_update,
+            install_app_update
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -1,4 +1,9 @@
-import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { type ChangeEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  LATEST_RELEASE_PAGE_URL,
+  RELEASES_URL,
+  type AppUpdaterState,
+} from '../../hooks/use-app-updater'
 import { useStageAudio } from '../../hooks/use-stage-audio'
 import { requestJson, uploadMediaAsset } from '../../services/api-client'
 import type { BenchmarkReport, CustomBrandingConfig } from '../../types/domain'
@@ -55,6 +60,8 @@ function resolveMediaCategory(raw: RawMediaListItem): 'image' | 'audio' {
 interface OpsToolsPanelProps {
   customConfig?: CustomBrandingConfig
   isActive?: boolean
+  updater: AppUpdaterState
+  updateSectionRef?: RefObject<HTMLElement | null>
   onRefresh: () => Promise<void>
 }
 
@@ -116,12 +123,52 @@ function extractMediaFileName(url?: string | null): string {
 }
 
 /**
+ * 格式化 Release 发布日期为本地易读文本
+ * @param raw ISO 日期字符串
+ * @returns 格式化后的日期时间
+ */
+function formatReleaseDate(raw?: string | null): string {
+  if (!raw) return '刚刚发布'
+  const parsed = new Date(raw)
+  if (Number.isNaN(parsed.getTime())) return raw
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
+}
+
+/**
+ * 计算更新下载进度百分比（0~100）
+ * @param downloaded 已下载字节数
+ * @param total 总字节数
+ * @param explicitPercent Rust 端直接上报的百分比
+ * @returns 归一化百分比（未知总大小时返回 null）
+ */
+function resolveProgressPercent(
+  downloaded: number,
+  total?: number | null,
+  explicitPercent?: number | null,
+): number | null {
+  if (typeof explicitPercent === 'number' && Number.isFinite(explicitPercent)) {
+    return Math.max(0, Math.min(100, Math.round(explicitPercent)))
+  }
+  if (typeof total === 'number' && total > 0) {
+    return Math.max(0, Math.min(100, Math.round((downloaded / total) * 100)))
+  }
+  return null
+}
+
+/**
  * 导播台「主题·压测与复盘」运维与全维度自定义工作台
- * 涵盖品牌视觉/图片/音乐/规则自定义、三套皮肤一键同步、分轨音效试听、千人协程压测器与全景 Excel 导出
- * @param props 当前场次自定义配置与刷新回调
+ * 涵盖品牌视觉/图片/音乐/规则自定义、三套皮肤一键同步、分轨音效试听、千人协程压测器、全景 Excel 导出与软件自动更新
+ * @param props 当前场次自定义配置、更新器状态与刷新回调
  * @returns 运维与自定义工作台面板
  */
-export function OpsToolsPanel({ customConfig, isActive = true, onRefresh }: OpsToolsPanelProps) {
+export function OpsToolsPanel({
+  customConfig,
+  isActive = true,
+  updater,
+  updateSectionRef,
+  onRefresh,
+}: OpsToolsPanelProps) {
   const [currentSkin, setCurrentSkin] = useState<ThemeSkin>(() => loadSavedThemeSkin())
 
   // 全维度自定义表单状态
@@ -1321,6 +1368,312 @@ export function OpsToolsPanel({ customConfig, isActive = true, onRefresh }: OpsT
         </div>
         {exportMessage && (
           <div style={{ marginTop: 10, fontSize: 12, color: 'var(--primary)' }}>{exportMessage}</div>
+        )}
+      </section>
+
+      {/* 区块 7：软件版本与自动更新 */}
+      <section
+        id="ops-app-updater-card"
+        ref={updateSectionRef}
+        className="velvet-rim-card"
+        style={{ padding: 18, borderRadius: 14 }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            gap: 12,
+            flexWrap: 'wrap',
+            marginBottom: 14,
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h3 style={{ fontSize: 15, fontWeight: 700 }}>7. 软件版本与自动更新</h3>
+              <span
+                className="pill-badge mono"
+                style={{
+                  fontSize: 11,
+                  borderColor: updater.isDesktopApp
+                    ? 'rgba(245, 208, 169, 0.45)'
+                    : 'rgba(148, 163, 184, 0.4)',
+                  color: updater.isDesktopApp ? 'var(--secondary)' : 'var(--on-surface-variant)',
+                }}
+              >
+                {updater.isDesktopApp ? '桌面客户端' : '浏览器预览'}
+              </span>
+              <span className="pill-badge mono" style={{ fontSize: 11 }}>
+                当前版本 v{updater.currentVersion}
+              </span>
+            </div>
+            <p style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 4 }}>
+              支持联网一键检测 GitHub Releases 新版本与桌面端热更新；离线局域网现场可完全跳过，不影响演出运行
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={
+                updater.status === 'checking' ||
+                updater.status === 'downloading' ||
+                updater.status === 'installing' ||
+                updater.status === 'restarting'
+              }
+              onClick={() => void updater.checkForUpdate()}
+              style={{ fontSize: 12 }}
+            >
+              {updater.status === 'checking' ? '正在检查更新...' : '检查更新'}
+            </button>
+            <a
+              href={RELEASES_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-secondary"
+              style={{ fontSize: 12, textDecoration: 'none' }}
+            >
+              GitHub 发布页
+            </a>
+          </div>
+        </div>
+
+        {/* 状态概览条 */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginBottom: updater.updateInfo?.available || updater.status === 'error' ? 12 : 0,
+            fontSize: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {updater.status === 'up_to_date' && (
+              <span
+                className="pill-badge"
+                style={{
+                  borderColor: 'rgba(74, 222, 128, 0.45)',
+                  color: '#86efac',
+                  fontSize: 11,
+                }}
+              >
+                已是最新版本（v{updater.currentVersion}）
+              </span>
+            )}
+            {updater.status === 'idle' && (
+              <span style={{ color: 'var(--on-surface-variant)' }}>
+                点击「检查更新」可实时查询最新正式版本
+              </span>
+            )}
+            {updater.status === 'checking' && (
+              <span style={{ color: 'var(--secondary)' }}>正在连接更新源校验版本清单...</span>
+            )}
+            {(updater.status === 'available' ||
+              updater.status === 'downloading' ||
+              updater.status === 'installing' ||
+              updater.status === 'restarting') &&
+              updater.updateInfo?.version && (
+                <span
+                  className="pill-badge"
+                  style={{
+                    borderColor: 'rgba(245, 208, 169, 0.55)',
+                    background: 'rgba(245, 208, 169, 0.14)',
+                    color: 'var(--secondary)',
+                    fontSize: 11,
+                  }}
+                >
+                  发现新版本 v{updater.updateInfo.version}
+                </span>
+              )}
+          </div>
+          {updater.lastCheckedAt && (
+            <span className="mono" style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>
+              上次检查：{updater.lastCheckedAt}
+            </span>
+          )}
+        </div>
+
+        {/* 发现新版本详情与升级操作区 */}
+        {updater.updateInfo?.available && (
+          <div
+            className="velvet-surface"
+            style={{
+              padding: 14,
+              borderRadius: 12,
+              border: '1px solid rgba(245, 208, 169, 0.35)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              marginBottom: updater.status === 'error' ? 12 : 0,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                <strong className="champagne-text mono" style={{ fontSize: 16 }}>
+                  v{updater.updateInfo.version || '新版本'}
+                </strong>
+                <span style={{ fontSize: 12, color: 'var(--on-surface-variant)' }}>
+                  发布日期：{formatReleaseDate(updater.updateInfo.pub_date)}
+                </span>
+              </div>
+
+              {updater.isDesktopApp ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={
+                    updater.status === 'downloading' ||
+                    updater.status === 'installing' ||
+                    updater.status === 'restarting'
+                  }
+                  onClick={() => void updater.installUpdate()}
+                  style={{ fontSize: 12 }}
+                >
+                  {updater.status === 'downloading'
+                    ? '正在下载安装包...'
+                    : updater.status === 'installing'
+                      ? '正在校验并安装...'
+                      : updater.status === 'restarting'
+                        ? '即将重启客户端...'
+                        : '立即下载并重启更新'}
+                </button>
+              ) : (
+                <a
+                  href={LATEST_RELEASE_PAGE_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-primary"
+                  style={{ fontSize: 12, textDecoration: 'none' }}
+                >
+                  前往 GitHub Releases 下载安装包
+                </a>
+              )}
+            </div>
+
+            {!updater.isDesktopApp && (
+              <div style={{ fontSize: 12, color: 'var(--on-surface-variant)' }}>
+                当前运行在浏览器预览模式，无法直接执行桌面静默安装；请前往 GitHub Releases 下载对应系统安装包覆盖升级。
+              </div>
+            )}
+
+            {/* 更新日志 */}
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--on-surface)' }}>
+                更新日志
+              </div>
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  background: 'rgba(20, 7, 11, 0.55)',
+                  border: '1px solid rgba(74, 35, 45, 0.55)',
+                  fontSize: 12,
+                  lineHeight: 1.6,
+                  color: 'var(--on-surface-variant)',
+                  whiteSpace: 'pre-wrap',
+                  maxHeight: 200,
+                  overflowY: 'auto',
+                }}
+              >
+                {updater.updateInfo.notes?.trim() || '本次发布包含稳定性改进与体验优化，详见 GitHub Release 说明。'}
+              </div>
+            </div>
+
+            {/* 桌面端实时下载与安装进度条 */}
+            {updater.isDesktopApp &&
+              (updater.status === 'downloading' ||
+                updater.status === 'installing' ||
+                updater.status === 'restarting' ||
+                updater.progress) && (() => {
+                const downloaded = updater.progress?.downloaded ?? 0
+                const total = updater.progress?.total ?? null
+                const percent =
+                  updater.status === 'installing' || updater.status === 'restarting'
+                    ? 100
+                    : resolveProgressPercent(downloaded, total, updater.progress?.percent)
+                const stageText =
+                  updater.status === 'restarting'
+                    ? '更新已安装完成，正在重启应用...'
+                    : updater.status === 'installing'
+                      ? '下载完成，正在验证签名并安装更新...'
+                      : '正在下载更新包...'
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontSize: 12,
+                      }}
+                    >
+                      <span style={{ color: 'var(--secondary)', fontWeight: 600 }}>{stageText}</span>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>
+                        {percent !== null ? `${percent}%` : '计算中...'}
+                        {' · '}
+                        {formatFileSize(downloaded)}
+                        {typeof total === 'number' && total > 0 ? ` / ${formatFileSize(total)}` : ''}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        width: '100%',
+                        height: 8,
+                        borderRadius: 999,
+                        background: 'rgba(255, 255, 255, 0.1)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${percent ?? 18}%`,
+                          height: '100%',
+                          borderRadius: 999,
+                          background: 'linear-gradient(90deg, var(--primary), var(--secondary))',
+                          transition: 'width 180ms ease-out',
+                        }}
+                      />
+                    </div>
+                  </div>
+                )
+              })()}
+          </div>
+        )}
+
+        {/* 离线或检查失败提示 */}
+        {updater.status === 'error' && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 10,
+              background: 'rgba(127, 29, 29, 0.34)',
+              border: '1px solid rgba(244, 63, 94, 0.45)',
+              color: '#fda4af',
+              fontSize: 12,
+              lineHeight: 1.6,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <div style={{ fontWeight: 700 }}>{updater.errorMessage || '检查更新失败，无法连接更新源'}</div>
+            <div style={{ color: '#fecdd3' }}>
+              提示：离线局域网环境下不影响现场抽奖与游戏正常使用。
+            </div>
+          </div>
         )}
       </section>
     </div>

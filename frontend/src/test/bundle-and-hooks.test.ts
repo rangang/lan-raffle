@@ -2,7 +2,24 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { describe, expect, it } from 'vitest'
+import {
+  compareSemver,
+  normalizeVersion,
+  RELEASES_URL,
+} from '../hooks/use-app-updater'
 import { computeJitterReconnectDelay } from '../hooks/use-lan-web-socket'
+
+describe('useAppUpdater version helpers', () => {
+  it('normalizes version strings and compares semver correctly', () => {
+    expect(RELEASES_URL).toBe('https://github.com/rangang/lan-raffle/releases')
+    expect(normalizeVersion('v1.2.3')).toBe('1.2.3')
+    expect(normalizeVersion('  V2.0.0-beta.1  ')).toBe('2.0.0-beta.1')
+    expect(compareSemver('1.1.0', '1.0.9')).toBeGreaterThan(0)
+    expect(compareSemver('v1.0.0', '1.0.0')).toBe(0)
+    expect(compareSemver('1.0.0-beta.1', '1.0.0')).toBeLessThan(0)
+    expect(compareSemver('1.0.0', '1.0.1')).toBeLessThan(0)
+  })
+})
 
 describe('useLanWebSocket jitter backoff', () => {
   it('adds 500ms~2500ms jitter to prevent 1000-client reconnect thundering herd', () => {

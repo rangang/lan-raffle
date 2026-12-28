@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BoltIcon, ShieldCheckIcon, SparkIcon, TrophyIcon, UsersIcon } from '../../components/icons'
+import { useAppUpdater } from '../../hooks/use-app-updater'
 import { useDualScreen } from '../../hooks/use-dual-screen'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
 import { ApiError, requestJson } from '../../services/api-client'
@@ -31,7 +32,17 @@ export default function ConsolePage() {
   const [bannerError, setBannerError] = useState<string>('')
   const requestSeqRef = useRef<number>(0)
   const wsDebounceTimerRef = useRef<number | null>(null)
+  const updateCardRef = useRef<HTMLElement | null>(null)
   const { launchStageScreen } = useDualScreen()
+  const updater = useAppUpdater()
+
+  const handleJumpToUpdater = useCallback(() => {
+    setActiveTab('ops')
+    // NOTE: 等待 ops 面板从 display:none 切换为可见后再平滑滚动到软件更新卡片
+    window.setTimeout(() => {
+      updateCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 60)
+  }, [])
 
   useEffect(() => {
     applyThemeSkin(loadSavedThemeSkin())
@@ -315,6 +326,19 @@ export default function ConsolePage() {
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <SparkIcon size={15} /> 主题·压测与复盘
               </span>
+              {updater.updateInfo?.available && (
+                <span
+                  title={`发现新版本 v${updater.updateInfo.version || ''}`}
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 999,
+                    background: '#f43f5e',
+                    boxShadow: '0 0 0 3px rgba(244, 63, 94, 0.28)',
+                    flexShrink: 0,
+                  }}
+                />
+              )}
             </button>
           </nav>
 
@@ -326,12 +350,63 @@ export default function ConsolePage() {
               color: 'var(--on-surface-variant)',
               display: 'flex',
               flexDirection: 'column',
-              gap: 4,
+              gap: 6,
             }}
           >
             <div style={{ color: 'var(--on-surface)', fontWeight: 600 }}>{dashboard.session.title}</div>
             <div>入池模式：{getJoinModeLabel(dashboard.session.join_mode)}</div>
             <div>入场 PIN：<span className="mono">{dashboard.session.entry_pin_preview || '未设'}</span></div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+                paddingTop: 6,
+                borderTop: '1px dashed var(--outline-variant)',
+              }}
+            >
+              <span className="mono" style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>
+                v{updater.currentVersion}
+              </span>
+              <span style={{ fontSize: 10, color: 'var(--on-surface-variant)' }}>
+                {updater.isDesktopApp ? '桌面版' : '预览版'}
+              </span>
+            </div>
+            {updater.updateInfo?.available && (
+              <button
+                type="button"
+                onClick={handleJumpToUpdater}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(244, 63, 94, 0.5)',
+                  background: 'rgba(244, 63, 94, 0.16)',
+                  color: '#fda4af',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 999,
+                    background: '#fb7185',
+                    flexShrink: 0,
+                  }}
+                />
+                <span className="mono">
+                  发现新版本 v{updater.updateInfo.version || '新版本'}
+                </span>
+              </button>
+            )}
           </div>
         </aside>
 
@@ -405,6 +480,8 @@ export default function ConsolePage() {
             <OpsToolsPanel
               customConfig={dashboard.session.custom_config}
               isActive={activeTab === 'ops'}
+              updater={updater}
+              updateSectionRef={updateCardRef}
               onRefresh={loadDashboard}
             />
           </div>
