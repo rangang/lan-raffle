@@ -7,7 +7,19 @@ const DEV_PLACEHOLDER_HEADER: &str = "# DEV_PLACEHOLDER_SIDECAR\n";
 
 fn main() {
     ensure_sidecar_binary_for_tauri_build();
-    tauri_build::build();
+    // NOTE: 生产模式下导播台窗口会导航至 http://127.0.0.1:8765/#/console（Tauri v2 视为 Remote Origin），
+    // 必须通过 AppManifest 显式注册自定义命令权限并在 capabilities 中放行，否则自动握手与双屏投放会被 ACL 拒绝
+    let attributes = tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "get_bootstrap_token",
+            "open_stage_on_secondary_monitor",
+            "get_app_version",
+            "get_cached_update",
+            "check_app_update",
+            "install_app_update",
+        ]),
+    );
+    tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }
 
 /// 协调 Tauri v2 编译期对 `bundle.externalBin` 的存在性校验：

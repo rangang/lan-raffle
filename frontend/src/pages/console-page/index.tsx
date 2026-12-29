@@ -71,15 +71,26 @@ export default function ConsolePage() {
     const autoBootstrap = async () => {
       const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
       if (isTauri) {
-        try {
-          const { invoke } = await import('@tauri-apps/api/core')
-          const token = await invoke<string>('get_bootstrap_token')
-          await requestJson('/api/v1/admin/bootstrap-cookie', {
-            method: 'POST',
-            headers: { 'X-Bootstrap-Token': token },
-          })
-        } catch {
-          // NOTE: 若握手异常则交由 loadDashboard 进入手动输入兜底
+        let lastBootstrapErr = ''
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            const { invoke } = await import('@tauri-apps/api/core')
+            const token = await invoke<string>('get_bootstrap_token')
+            await requestJson('/api/v1/admin/bootstrap-cookie', {
+              method: 'POST',
+              headers: { 'X-Bootstrap-Token': token },
+            })
+            lastBootstrapErr = ''
+            break
+          } catch (err) {
+            lastBootstrapErr = err instanceof Error ? err.message : String(err)
+            if (attempt === 0) {
+              await new Promise((resolve) => window.setTimeout(resolve, 400))
+            }
+          }
+        }
+        if (lastBootstrapErr) {
+          setAuthError(`桌面端自动握手失败（${lastBootstrapErr}），请确认 8765 端口未被其他旧进程占用后重启软件`)
         }
       }
       await loadDashboard()
