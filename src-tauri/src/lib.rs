@@ -409,8 +409,9 @@ fn get_bootstrap_token(
 }
 
 /// 仅允许主控窗口调用：自动枚举显示器并将大屏展示端无边框全屏投放到 HDMI/LED 扩展屏
+/// NOTE: 必须声明为 async fn，避免 Windows WebView2 在同步 IPC 回调中调用 WebviewWindowBuilder::build() 引发主线程死锁白屏
 #[tauri::command]
-fn open_stage_on_secondary_monitor(
+async fn open_stage_on_secondary_monitor(
     window: WebviewWindow,
     app: AppHandle,
 ) -> Result<(), String> {

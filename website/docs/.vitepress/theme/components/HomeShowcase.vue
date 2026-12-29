@@ -238,7 +238,7 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
         <div class="hero-copy">
           <div class="hero-pill">
             <span class="pill-dot" />
-            <span>v1.0.5 正式发布 · 纯本地离线 · 零云端依赖</span>
+            <span>v1.0.6 正式发布 · 纯本地离线 · 零云端依赖</span>
           </div>
 
           <h1 class="hero-title">
@@ -259,7 +259,7 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
               5 分钟快速上手
             </a>
             <a :href="withBase('/download')" class="btn-gala btn-gala-secondary">
-              下载桌面端 v1.0.5
+              下载桌面端 v1.0.6
             </a>
             <a
               href="https://github.com/rangang/lan-raffle"
