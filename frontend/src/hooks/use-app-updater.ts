@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 export const RELEASES_URL = 'https://github.com/rangang/lan-raffle/releases'
 export const LATEST_RELEASE_PAGE_URL = 'https://github.com/rangang/lan-raffle/releases/latest'
+export const ACCELERATED_MANIFEST_URL = 'https://dl-raffle.ggbbx.cn/latest.json'
 
 const GITHUB_LATEST_RELEASE_API = 'https://api.github.com/repos/rangang/lan-raffle/releases/latest'
-const DEFAULT_FALLBACK_VERSION = '1.0.0'
+const DEFAULT_FALLBACK_VERSION = '1.0.1'
 const GITHUB_FETCH_TIMEOUT_MS = 8000
 
 /**
@@ -349,10 +350,10 @@ export function useAppUpdater(): AppUpdaterState {
       return
     }
 
-    // 纯浏览器模式：通过 GitHub Releases API 检查最新版本
+    // 纯浏览器模式：优先通过国内加速清单检查，失败时自动降级回退至 GitHub Releases API
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setStatus('error')
-      setErrorMessage('当前处于离线局域网，无法连接 GitHub 检查更新')
+      setErrorMessage('当前处于离线局域网，无法连接更新服务检查更新')
       return
     }
 
@@ -360,6 +361,40 @@ export function useAppUpdater(): AppUpdaterState {
     const timeoutId = window.setTimeout(() => controller.abort(), GITHUB_FETCH_TIMEOUT_MS)
 
     try {
+      const localVer = currentVersionRef.current
+
+      // 优先尝试 Cloudflare Worker 国内加速清单（https://dl-raffle.ggbbx.cn/latest.json）
+      try {
+        const accelResp = await fetch(ACCELERATED_MANIFEST_URL, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        })
+        if (accelResp.ok) {
+          const manifest = (await accelResp.json()) as {
+            version?: string
+            notes?: string | null
+            pub_date?: string | null
+          }
+          if (manifest && typeof manifest.version === 'string' && manifest.version.trim()) {
+            const latestVersion = normalizeVersion(manifest.version)
+            const hasNewer = compareSemver(latestVersion, localVer) > 0
+            setUpdateInfo({
+              current_version: localVer,
+              available: hasNewer,
+              version: latestVersion,
+              notes: manifest.notes ?? null,
+              pub_date: manifest.pub_date ?? null,
+            })
+            setLastCheckedAt(formatNowTime())
+            setStatus(hasNewer ? 'available' : 'up_to_date')
+            return
+          }
+        }
+      } catch {
+        // NOTE: 加速通道暂不可用时静默回退至 GitHub Releases 官方接口
+      }
+
       const response = await fetch(GITHUB_LATEST_RELEASE_API, {
         method: 'GET',
         headers: { Accept: 'application/vnd.github+json' },
@@ -367,7 +402,6 @@ export function useAppUpdater(): AppUpdaterState {
       })
 
       if (response.status === 404) {
-        const localVer = currentVersionRef.current
         setUpdateInfo({
           current_version: localVer,
           available: false,
@@ -386,7 +420,6 @@ export function useAppUpdater(): AppUpdaterState {
 
       const data = (await response.json()) as GitHubLatestReleaseResponse
       const latestVersion = normalizeVersion(data.tag_name)
-      const localVer = currentVersionRef.current
       const hasNewer = compareSemver(latestVersion, localVer) > 0
 
       setUpdateInfo({

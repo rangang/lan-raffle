@@ -1,0 +1,72 @@
+name: 部署官网与在线文档站（GitHub Pages）
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'website/**'
+      - '.github/workflows/deploy-docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 构建 VitePress 官网文档站
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: 配置 Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: website/pnpm-lock.yaml
+
+      - name: 配置 GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: 安装依赖并构建文档站
+        run: |
+          cd website
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: 写入自定义域名 CNAME（若已配置仓库变量 CUSTOM_DOMAIN）
+        if: ${{ vars.CUSTOM_DOMAIN != '' }}
+        run: |
+          echo "${{ vars.CUSTOM_DOMAIN }}" > website/docs/.vitepress/dist/CNAME
+
+      - name: 上传静态站点产物
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/docs/.vitepress/dist
+
+  deploy:
+    name: 发布至 GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: 部署页面
+        id: deployment
+        uses: actions/deploy-pages@v4

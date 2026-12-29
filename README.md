@@ -2,6 +2,9 @@
 
 面向年会盛典、品牌发布会、门店大促与千人峰会的 **纯本地离线、零云端依赖** 三端互动抽奖与暖场游戏桌面系统。基于 **Tauri v2 + React 19 + TypeScript + FastAPI + SQLite WAL** 构建，一台主机即可在局域网内稳定承载 500~1,000 人同时扫码入场与高频互动。
 
+> 🌐 **官方网站与完整图文文档站**：[https://raffle.ggbbx.cn](https://raffle.ggbbx.cn)（本地预览：`cd website && pnpm install && pnpm dev`）  
+> ⚡ **桌面端国内加速下载与更新**：[官网下载中心](https://raffle.ggbbx.cn/download)（由 `dl-raffle.ggbbx.cn` Cloudflare Worker 加速） · [GitHub Releases](https://github.com/rangang/lan-raffle/releases/latest)
+
 ---
 
 ## 一、界面预览与三端功能导览

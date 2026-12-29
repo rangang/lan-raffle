@@ -3,6 +3,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import {
+  ACCELERATED_MANIFEST_URL,
   compareSemver,
   normalizeVersion,
   RELEASES_URL,
@@ -12,6 +13,7 @@ import { computeJitterReconnectDelay } from '../hooks/use-lan-web-socket'
 describe('useAppUpdater version helpers', () => {
   it('normalizes version strings and compares semver correctly', () => {
     expect(RELEASES_URL).toBe('https://github.com/rangang/lan-raffle/releases')
+    expect(ACCELERATED_MANIFEST_URL).toBe('https://dl-raffle.ggbbx.cn/latest.json')
     expect(normalizeVersion('v1.2.3')).toBe('1.2.3')
     expect(normalizeVersion('  V2.0.0-beta.1  ')).toBe('2.0.0-beta.1')
     expect(compareSemver('1.1.0', '1.0.9')).toBeGreaterThan(0)

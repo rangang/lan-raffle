@@ -9,6 +9,10 @@ backend/data/
 node_modules/
 frontend/dist/
 
+# Website (VitePress)
+website/docs/.vitepress/dist/
+website/docs/.vitepress/cache/
+
 # Tauri / Rust
 src-tauri/target/
 

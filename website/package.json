@@ -1,0 +1,15 @@
+{
+  "name": "lan-raffle-website",
+  "version": "1.0.0",
+  "private": true,
+  "description": "星河盛典 · 局域网互动抽奖现场系统 官方网站与在线文档站",
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev docs",
+    "build": "vitepress build docs",
+    "preview": "vitepress preview docs"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.3"
+  }
+}
