@@ -166,7 +166,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
-          releaseName: '局域网互动抽奖现场系统 v__VERSION__'
+          releaseName: '星河抽奖 v__VERSION__'
           releaseBody: |
             ## 更新内容
             - 请在对应 Release 页面补充本版本详细更新日志。

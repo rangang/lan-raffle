@@ -96,9 +96,9 @@ export function buildDefaultDownloadBundle(version: string = DEFAULT_VERSION): D
     releasesPageUrl: GITHUB_LATEST_RELEASE_URL,
     isLiveFetched: false,
     platforms: {
-      macArm64: buildFallbackAsset(tag, `局域网互动抽奖现场系统_${normalized}_aarch64.dmg`),
-      macX64: buildFallbackAsset(tag, `局域网互动抽奖现场系统_${normalized}_x64.dmg`),
-      winX64: buildFallbackAsset(tag, `局域网互动抽奖现场系统_${normalized}_x64-setup.exe`),
+      macArm64: buildFallbackAsset(tag, `星河抽奖_${normalized}_aarch64.dmg`),
+      macX64: buildFallbackAsset(tag, `星河抽奖_${normalized}_x64.dmg`),
+      winX64: buildFallbackAsset(tag, `星河抽奖_${normalized}_x64-setup.exe`),
     },
   }
 }

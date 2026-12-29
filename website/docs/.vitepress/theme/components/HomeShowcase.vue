@@ -242,7 +242,7 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
           </div>
 
           <h1 class="hero-title">
-            <span class="title-gradient">星河盛典</span>
+            <span class="title-gradient">星河抽奖</span>
             <br />
             局域网互动抽奖现场系统
           </h1>

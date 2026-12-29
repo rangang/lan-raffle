@@ -2,8 +2,8 @@ import { defineConfig } from 'vitepress'
 
 export default defineConfig({
   lang: 'zh-CN',
-  title: '星河盛典 · 局域网互动抽奖',
-  titleTemplate: ':title | 星河盛典 LAN Raffle',
+  title: '星河抽奖',
+  titleTemplate: ':title | 星河抽奖',
   description:
     '纯本地离线、零云端依赖的三端互动抽奖与千人暖场游戏桌面系统，基于 Tauri v2 + React 19 + FastAPI + SQLite WAL 构建。',
   base: '/',
@@ -16,7 +16,7 @@ export default defineConfig({
     ['meta', { name: 'theme-color', content: '#14070b' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:url', content: 'https://raffle.ggbbx.cn/' }],
-    ['meta', { property: 'og:title', content: '星河盛典 · 局域网互动抽奖现场系统' }],
+    ['meta', { property: 'og:title', content: '星河抽奖 · 局域网互动抽奖现场系统' }],
     [
       'meta',
       {
@@ -28,7 +28,7 @@ export default defineConfig({
 
   themeConfig: {
     logo: '/logo.png',
-    siteTitle: '星河盛典 LAN Raffle',
+    siteTitle: '星河抽奖',
 
     nav: [
       { text: '首页', link: '/' },

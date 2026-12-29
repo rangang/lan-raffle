@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "局域网互动抽奖现场系统",
+  "productName": "星河抽奖",
   "version": "1.0.2",
   "identifier": "com.lanraffle.desktop",
   "build": {
@@ -19,7 +19,7 @@
     "windows": [
       {
         "label": "console",
-        "title": "局域网互动抽奖 · 导播主控台",
+        "title": "星河抽奖 · 导播主控台",
         "width": 1380,
         "height": 860,
         "resizable": true

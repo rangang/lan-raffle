@@ -1,6 +1,6 @@
 # 自动更新与国内加速下载部署指南（Cloudflare Workers + GitHub Releases）
 
-本目录提供用于国内加速 **星河盛典 · 局域网互动抽奖现场系统（`rangang/lan-raffle`）** 自动更新检查与安装包下载的 Cloudflare Worker 脚本，仅白名单放行本仓库 Releases 资产，避免被外部盗刷。
+本目录提供用于国内加速 **星河抽奖（`rangang/lan-raffle`）** 自动更新检查与安装包下载的 Cloudflare Worker 脚本，仅白名单放行本仓库 Releases 资产，避免被外部盗刷。
 
 ---
 

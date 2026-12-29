@@ -1,4 +1,4 @@
-# 局域网互动抽奖现场系统（LAN Raffle Interactive Engine）
+# 星河抽奖 · 局域网互动抽奖现场系统（LAN Raffle Interactive Engine）
 
 面向年会盛典、品牌发布会、门店大促与千人峰会的 **纯本地离线、零云端依赖** 三端互动抽奖与暖场游戏桌面系统。基于 **Tauri v2 + React 19 + TypeScript + FastAPI + SQLite WAL** 构建，一台主机即可在局域网内稳定承载 500~1,000 人同时扫码入场与高频互动。
 

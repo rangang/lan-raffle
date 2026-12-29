@@ -2,7 +2,7 @@
   "name": "lan-raffle-website",
   "version": "1.0.0",
   "private": true,
-  "description": "星河盛典 · 局域网互动抽奖现场系统 官方网站与在线文档站",
+  "description": "星河抽奖（LAN Raffle）官方网站与在线文档站",
   "type": "module",
   "scripts": {
     "dev": "vitepress dev docs",

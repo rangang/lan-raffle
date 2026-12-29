@@ -36,7 +36,7 @@ export function NetworkHealthBanner({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <strong className="champagne-text" style={{ fontSize: 16, letterSpacing: 0.5 }}>
-            星河盛典 · 演播导播主控台
+            星河抽奖 · 演播导播主控台
           </strong>
           <span style={{ width: 1, height: 14, background: 'var(--outline-variant)' }} />
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>

@@ -1,5 +1,5 @@
 /**
- * 星河盛典 · 局域网互动抽奖现场系统（LAN Raffle）
+ * 星河抽奖（LAN Raffle）
  * Cloudflare Worker 自动更新与国内加速下载代理
  *
  * 作用：
