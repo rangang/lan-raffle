@@ -37,7 +37,7 @@ export default defineConfig({
       { text: '千人组网与运维', link: '/ops/venue-networking', activeMatch: '/ops/' },
       { text: '下载桌面端', link: '/download' },
       {
-        text: 'v1.0.2',
+        text: 'v1.0.3',
         items: [
           { text: '下载中心（macOS / Windows）', link: '/download' },
           { text: 'GitHub Releases', link: 'https://github.com/rangang/lan-raffle/releases' },

@@ -48,16 +48,40 @@ mkdir -p "${BINARIES_DIR}" "${BUILD_WORK_DIR}" "${SPEC_DIR}"
 
 echo "[Sidecar] 开始使用 PyInstaller 打包单文件后端（目标平台：${TARGET_TRIPLE}）..."
 
-# NOTE: 显式声明 Uvicorn 动态协议模块、FastAPI 表单解析、Excel 读写与异步 SQLite 驱动，防止冻结后运行时缺包
+STRIP_ARGS=()
+if [[ "${TARGET_TRIPLE}" != *"windows"* ]]; then
+  STRIP_ARGS+=(--strip)
+fi
+
+# NOTE: 显式声明 Uvicorn 动态协议模块、FastAPI 表单解析、Excel 读写与异步 SQLite 驱动，防止冻结后运行时缺包；同时剔除测试与 GUI 无关模块瘦身
 "${PYINSTALLER_BIN}" \
   --noconfirm \
   --clean \
   --onefile \
+  "${STRIP_ARGS[@]}" \
   --name "lan-raffle-backend" \
   --paths "${BACKEND_DIR}" \
   --distpath "${BINARIES_DIR}" \
   --workpath "${BUILD_WORK_DIR}" \
   --specpath "${SPEC_DIR}" \
+  --exclude-module "pytest" \
+  --exclude-module "_pytest" \
+  --exclude-module "httpx" \
+  --exclude-module "httpcore" \
+  --exclude-module "tkinter" \
+  --exclude-module "_tkinter" \
+  --exclude-module "unittest" \
+  --exclude-module "pydoc" \
+  --exclude-module "doctest" \
+  --exclude-module "test" \
+  --exclude-module "pdb" \
+  --exclude-module "xmlrpc" \
+  --exclude-module "setuptools" \
+  --exclude-module "pip" \
+  --exclude-module "wheel" \
+  --exclude-module "numpy" \
+  --exclude-module "matplotlib" \
+  --exclude-module "PIL" \
   --hidden-import "app.main" \
   --hidden-import "uvicorn.logging" \
   --hidden-import "uvicorn.loops" \

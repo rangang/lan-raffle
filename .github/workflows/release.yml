@@ -118,19 +118,42 @@ jobs:
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt pyinstaller
+          pip install -r backend/requirements-runtime.txt pyinstaller
           mkdir -p src-tauri/binaries
           TARGET_TRIPLE="${{ matrix.target }}"
           BIN_EXT="${{ matrix.ext }}"
+          STRIP_FLAG=""
+          if [[ -z "${BIN_EXT}" ]]; then
+            STRIP_FLAG="--strip"
+          fi
           pyinstaller \
             --onefile \
             --clean \
             --noconfirm \
+            ${STRIP_FLAG} \
             --name "lan-raffle-backend-${TARGET_TRIPLE}" \
             --distpath "src-tauri/binaries" \
             --workpath "build/pyinstaller-work" \
             --specpath "build/pyinstaller-spec" \
             --paths "backend" \
+            --exclude-module "pytest" \
+            --exclude-module "_pytest" \
+            --exclude-module "httpx" \
+            --exclude-module "httpcore" \
+            --exclude-module "tkinter" \
+            --exclude-module "_tkinter" \
+            --exclude-module "unittest" \
+            --exclude-module "pydoc" \
+            --exclude-module "doctest" \
+            --exclude-module "test" \
+            --exclude-module "pdb" \
+            --exclude-module "xmlrpc" \
+            --exclude-module "setuptools" \
+            --exclude-module "pip" \
+            --exclude-module "wheel" \
+            --exclude-module "numpy" \
+            --exclude-module "matplotlib" \
+            --exclude-module "PIL" \
             --hidden-import "app.main" \
             --hidden-import "uvicorn.logging" \
             --hidden-import "uvicorn.loops" \
