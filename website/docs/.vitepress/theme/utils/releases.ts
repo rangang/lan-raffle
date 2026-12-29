@@ -4,7 +4,7 @@
  * 异常或未发版时静默降级至 latest.json 或内置默认版本，保证下载页永不报错
  */
 
-export const DEFAULT_VERSION = '1.0.4'
+export const DEFAULT_VERSION = '1.0.5'
 export const SITE_URL = 'https://raffle.ggbbx.cn'
 export const GITHUB_REPO_URL = 'https://github.com/rangang/lan-raffle'
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`
@@ -96,9 +96,9 @@ export function buildDefaultDownloadBundle(version: string = DEFAULT_VERSION): D
     releasesPageUrl: GITHUB_LATEST_RELEASE_URL,
     isLiveFetched: false,
     platforms: {
-      macArm64: buildFallbackAsset(tag, `星河抽奖_${normalized}_aarch64.dmg`),
-      macX64: buildFallbackAsset(tag, `星河抽奖_${normalized}_x64.dmg`),
-      winX64: buildFallbackAsset(tag, `星河抽奖_${normalized}_x64-setup.exe`),
+      macArm64: buildFallbackAsset(tag, `XingHeRaffle_${normalized}_aarch64.dmg`),
+      macX64: buildFallbackAsset(tag, `XingHeRaffle_${normalized}_x64.dmg`),
+      winX64: buildFallbackAsset(tag, `XingHeRaffle_${normalized}_x64-setup.exe`),
     },
   }
 }

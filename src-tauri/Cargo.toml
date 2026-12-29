@@ -1,6 +1,6 @@
 [package]
 name = "lan-raffle-desktop"
-version = "1.0.4"
+version = "1.0.5"
 description = "Offline-first LAN interactive raffle and party game desktop app"
 authors = ["LAN Raffle Team"]
 edition = "2021"

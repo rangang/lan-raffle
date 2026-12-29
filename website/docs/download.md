@@ -14,7 +14,7 @@
 ::: tip 首次打开安全提示说明
 - **macOS**：若系统提示“无法验证开发者”，请在 `系统设置 -> 隐私与安全性` 底部点击 **「仍要打开」**，或对 `.app` 右键选择「打开」，也可以在终端执行：
   ```bash
-  xattr -cr /Applications/星河抽奖.app
+  xattr -cr /Applications/XingHeRaffle.app
   ```
 - **Windows**：若 SmartScreen 弹出提示，点击「更多信息 -> 仍要运行」；首次启动如弹出 Windows 防火墙提示，请务必放行 **专用网络与公用网络** 访问，以确保局域网内手机可正常扫码连接 `8765` 端口。
 :::

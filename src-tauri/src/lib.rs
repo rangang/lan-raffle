@@ -356,11 +356,44 @@ fn terminate_child_gracefully(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// Windows 平台下直接终止并等待回收边车子进程
+/// Windows 平台下按进程树强制终止边车（/T 同时回收 PyInstaller --onefile 派生的内层 Python/uvicorn 子进程），
+/// 防止退出后残留孤儿进程继续占用 8765 端口导致下次启动密钥不匹配
 #[cfg(not(unix))]
 fn terminate_child_gracefully(child: &mut Child) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let pid = child.id();
+    if pid > 0 {
+        let mut kill_cmd = Command::new("taskkill");
+        kill_cmd
+            .args(["/F", "/T", "/PID", &pid.to_string()])
+            .creation_flags(CREATE_NO_WINDOW);
+        let _ = kill_cmd.status();
+    }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// 启动新边车前清理历史异常残留的同名边车孤儿进程，避免 8765 端口被旧进程占住导致握手密钥不一致
+fn cleanup_stale_sidecar_processes() {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let mut cmd = Command::new("taskkill");
+        cmd.args(["/F", "/IM", "lan-raffle-backend.exe", "/T"])
+            .creation_flags(CREATE_NO_WINDOW);
+        let _ = cmd.status();
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    #[cfg(unix)]
+    {
+        let _ = Command::new("pkill")
+            .args(["-f", "lan-raffle-backend"])
+            .status();
+        std::thread::sleep(Duration::from_millis(150));
+    }
 }
 
 /// 仅向本机 Tauri `console` 窗口返回当前进程生命周期内的本机握手密钥，用于换取 HttpOnly Cookie
@@ -402,7 +435,7 @@ fn open_stage_on_secondary_monitor(
 
     let parsed_url: tauri::Url = stage_url.parse().map_err(|e| format!("{e}"))?;
     let mut builder = WebviewWindowBuilder::new(&app, "stage", WebviewUrl::External(parsed_url))
-        .title("局域网互动抽奖 · 大屏舞台");
+        .title("星河抽奖 · 大屏舞台");
 
     if let Some(target_monitor) = secondary {
         // 将物理坐标按显示器缩放因子换算为逻辑坐标，避免 macOS Retina 与混合 DPI 双屏坐标偏移
@@ -566,6 +599,7 @@ fn spawn_fastapi_backend(app: &AppHandle, token: &str) -> Option<Child> {
 
     // 模式 1（生产优先）：直接启动已打包的 PyInstaller 单文件边车二进制
     if let Some(sidecar_bin) = resolve_bundled_sidecar_binary(&manifest_dir) {
+        cleanup_stale_sidecar_processes();
         let mut cmd = Command::new(&sidecar_bin);
         cmd.env("HOST_ADMIN_TOKEN", token)
             .env("LAN_RAFFLE_PORT", "8765");
