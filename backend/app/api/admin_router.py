@@ -27,6 +27,8 @@ from app.schema.session_schema import (
     SessionResponse,
     SessionUpdateRequest,
     SnapshotRestoreRequest,
+    StageControlState,
+    StageControlUpdateRequest,
 )
 from app.service import (
     auth_service,
@@ -87,6 +89,7 @@ async def get_admin_dashboard(
     """获取导播控制台全景聚合看板数据"""
     hub = request.app.state.broadcast_hub
     game_engine = request.app.state.game_engine
+    stage_control = getattr(request.app.state, "stage_control", None)
     try:
         return await session_service.get_admin_dashboard_data(
             db=db,
@@ -95,9 +98,48 @@ async def get_admin_dashboard(
             admin_token=lan_host_token,
             online_ids=hub.online_participant_ids,
             game_state=game_engine.build_stage_state(),
+            stage_control=stage_control,
         )
     except PermissionError as exc:
         raise _translate_service_error(exc) from exc
+
+
+@router.put("/stage/control", response_model=StageControlState)
+async def update_stage_control_endpoint(
+    payload: StageControlUpdateRequest,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    settings: AppSettings = Depends(get_app_settings),
+) -> StageControlState:
+    """主控台遥控大屏显示模式、元素显隐、音频开关与收起中奖特写"""
+    current: StageControlState = getattr(request.app.state, "stage_control", StageControlState())
+    try:
+        updated = session_service.update_stage_control(
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            current=current,
+            payload=payload,
+        )
+    except (PermissionError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+    request.app.state.stage_control = updated
+    hub = request.app.state.broadcast_hub
+    await hub.broadcast_to_stage(
+        {
+            "type": "stage_control",
+            "control": updated.model_dump(),
+            "dismiss_spotlight": payload.dismiss_spotlight,
+        }
+    )
+    await hub.broadcast_to_admin(
+        {
+            "type": "stage_control",
+            "control": updated.model_dump(),
+        }
+    )
+    return updated
 
 
 @router.put("/session", response_model=SessionResponse)
@@ -239,6 +281,29 @@ async def delete_uploaded_media_endpoint(
         raise _translate_service_error(exc) from exc
 
 
+@router.get("/roster/template")
+async def download_roster_template_endpoint(
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    settings: AppSettings = Depends(get_app_settings),
+) -> Response:
+    """下载标准 Excel (.xlsx) 名单导入模板"""
+    try:
+        xlsx_bytes, filename = await roster_service.export_roster_template(
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+        )
+    except PermissionError as exc:
+        raise _translate_service_error(exc) from exc
+
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.post("/roster/import-excel")
 async def import_roster_excel(
     request: Request,
@@ -247,7 +312,7 @@ async def import_roster_excel(
     db: AsyncSession = Depends(get_db),
     settings: AppSettings = Depends(get_app_settings),
 ) -> Dict[str, int]:
-    """上传并导入 Excel/CSV 名单（先鉴权、后限流读取，防止未授权大文件打爆内存）"""
+    """上传并导入 Excel (.xlsx) 名单（先鉴权、后限流读取，防止未授权大文件打爆内存）"""
     client_host = extract_client_host(request)
     try:
         auth_service.verify_host_admin(client_host, lan_host_token, settings)
@@ -480,6 +545,58 @@ async def delete_prize_endpoint(
     return {"deleted": True, "prize_id": prize_id}
 
 
+@router.post("/prizes/{prize_id}/reset")
+async def reset_prize_wins_endpoint(
+    prize_id: int,
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    db: AsyncSession = Depends(get_db),
+    settings: AppSettings = Depends(get_app_settings),
+) -> Dict[str, Any]:
+    """清空指定奖项的全部中奖记录、释放名额并向大屏与手机端广播刷新"""
+    try:
+        cleared_count = await raffle_service.reset_prize_wins(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+            prize_id=prize_id,
+        )
+    except (PermissionError, FileNotFoundError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+    hub = request.app.state.broadcast_hub
+    await hub.broadcast_to_admin({"type": "session_updated"})
+    await hub.broadcast_to_stage({"type": "session_updated", "dismiss_spotlight": True})
+    await hub.broadcast_compact_to_participants({"type": "session_updated"})
+    return {"reset": True, "prize_id": prize_id, "cleared_count": cleared_count}
+
+
+@router.post("/raffle/reset")
+async def reset_all_raffle_wins_endpoint(
+    request: Request,
+    lan_host_token: Optional[str] = Cookie(default=None),
+    db: AsyncSession = Depends(get_db),
+    settings: AppSettings = Depends(get_app_settings),
+) -> Dict[str, Any]:
+    """一键清空当前场次所有奖项的中奖记录、释放全部名额并广播三端同步刷新"""
+    try:
+        cleared_count = await raffle_service.reset_all_session_wins(
+            db=db,
+            settings=settings,
+            client_host=extract_client_host(request),
+            admin_token=lan_host_token,
+        )
+    except (PermissionError, ValueError) as exc:
+        raise _translate_service_error(exc) from exc
+
+    hub = request.app.state.broadcast_hub
+    await hub.broadcast_to_admin({"type": "session_updated"})
+    await hub.broadcast_to_stage({"type": "session_updated", "dismiss_spotlight": True})
+    await hub.broadcast_compact_to_participants({"type": "session_updated"})
+    return {"reset": True, "cleared_count": cleared_count}
+
+
 @router.post("/raffle/draw", response_model=List[WinnerAdminView])
 async def draw_raffle_winners(
     payload: RaffleDrawRequest,
@@ -508,6 +625,7 @@ async def draw_raffle_winners(
             "winners": [raffle_service.to_winner_public_view(w).model_dump() for w in winners],
         }
     )
+    await hub.broadcast_to_admin({"type": "raffle_winners"})
     for win in winners:
         await hub.unicast_to_participant(
             win.participant_id,

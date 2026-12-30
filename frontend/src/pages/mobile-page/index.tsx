@@ -1,7 +1,9 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ParticipantAvatar } from '../../components/participant-avatar'
 import { useLanWebSocket } from '../../hooks/use-lan-web-socket'
 import { useParticipantSession } from '../../hooks/use-participant-session'
 import type { CompactMobileSyncFrame, ParticipantSelfTicket } from '../../types/domain'
+import { EditProfileModal } from './edit-profile-modal'
 import { JoinApplyForm } from './join-apply-form'
 import { MobileGamePad } from './mobile-game-pad'
 import { WinTicketModal } from './win-ticket-modal'
@@ -30,6 +32,7 @@ export default function MobilePage() {
     errorMsg,
     refreshMe,
     submitJoinApplication,
+    updateSelfProfile,
     appendTicket,
     markTicketRedeemed,
   } = useParticipantSession()
@@ -37,7 +40,33 @@ export default function MobilePage() {
   const [bagNotice, setBagNotice] = useState<string>('')
   const [mosaicNotice, setMosaicNotice] = useState<string>('')
   const [forfeitNotice, setForfeitNotice] = useState<string>('')
+  const [profileNotice, setProfileNotice] = useState<string>('')
+  const [editProfileOpen, setEditProfileOpen] = useState<boolean>(false)
   const prevConnectedRef = useRef<boolean>(false)
+  const profileNoticeTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (profileNoticeTimerRef.current !== null) {
+        window.clearTimeout(profileNoticeTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleSaveProfile = useCallback(
+    async (data: { display_name: string; group_name: string; avatar_url: string | null }) => {
+      await updateSelfProfile(data)
+      setProfileNotice('已更新')
+      if (profileNoticeTimerRef.current !== null) {
+        window.clearTimeout(profileNoticeTimerRef.current)
+      }
+      profileNoticeTimerRef.current = window.setTimeout(() => {
+        setProfileNotice('')
+        profileNoticeTimerRef.current = null
+      }, 2800)
+    },
+    [updateSelfProfile],
+  )
 
   useEffect(() => {
     if (syncFrame.g !== 'barrage_lucky_bag') {
@@ -61,7 +90,7 @@ export default function MobilePage() {
       } else if (payload.type === 'ticket_redeemed') {
         markTicketRedeemed(Number(payload.win_record_id))
       } else if (payload.type === 'ticket_forfeited') {
-        setForfeitNotice('您的某条中奖记录已被主持人标记为弃权')
+        setForfeitNotice('中奖记录已被标记为弃权')
         void refreshMe()
       } else if (payload.type === 'review_result' || payload.type === 'session_updated') {
         void refreshMe()
@@ -166,38 +195,98 @@ export default function MobilePage() {
             marginBottom: 16,
           }}
         >
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 14 }}>
-              {person.display_name}{' '}
-              <span className="mono" style={{ color: 'var(--primary)', fontSize: 12, marginLeft: 4 }}>
-                {person.lucky_number}
-              </span>
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>
-              {person.group_name} · 抽奖权重 ×{person.weight_bonus}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <button
+              type="button"
+              disabled={person.review_status === 'rejected'}
+              onClick={() => setEditProfileOpen(true)}
+              style={{
+                padding: 0,
+                border: 'none',
+                background: 'transparent',
+                cursor: person.review_status === 'rejected' ? 'default' : 'pointer',
+                borderRadius: '50%',
+                flexShrink: 0,
+              }}
+              aria-label="修改个人信息"
+              title="点击修改头像与个人信息"
+            >
+              <ParticipantAvatar
+                displayName={person.display_name}
+                avatarUrl={person.avatar_url}
+                seed={`${person.lucky_number}-${person.display_name}`}
+                size={38}
+                ringColor="var(--primary)"
+                ringWidth={2}
+              />
+            </button>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {person.display_name}{' '}
+                <span className="mono" style={{ color: 'var(--primary)', fontSize: 12, marginLeft: 4 }}>
+                  {person.lucky_number}
+                </span>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>
+                {person.group_name}
+              </div>
             </div>
           </div>
-          <span
-            className="pill-badge"
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {person.review_status !== 'rejected' && (
+              <button
+                type="button"
+                onClick={() => setEditProfileOpen(true)}
+                className="btn btn-secondary"
+                style={{
+                  padding: '4px 10px',
+                  fontSize: 11,
+                  borderRadius: 999,
+                  height: 26,
+                }}
+              >
+                改资料
+              </button>
+            )}
+            <span
+              className="pill-badge"
+              style={{
+                padding: '3px 10px',
+                fontSize: 11,
+                color: connected ? 'var(--success)' : 'var(--danger)',
+                borderColor: connected ? 'rgba(74, 222, 128, 0.35)' : 'rgba(244, 63, 94, 0.35)',
+              }}
+            >
+              <span
+                className="live-dot"
+                style={{
+                  width: 6,
+                  height: 6,
+                  background: connected ? 'var(--success)' : 'var(--danger)',
+                  boxShadow: connected ? '0 0 8px var(--success)' : 'none',
+                }}
+              />
+              {connected ? '在线' : '重连'}
+            </span>
+          </div>
+        </header>
+
+        {profileNotice && (
+          <div
             style={{
-              padding: '3px 10px',
-              fontSize: 11,
-              color: connected ? 'var(--success)' : 'var(--danger)',
-              borderColor: connected ? 'rgba(74, 222, 128, 0.35)' : 'rgba(244, 63, 94, 0.35)',
+              padding: '8px 14px',
+              borderRadius: 10,
+              marginBottom: 12,
+              background: 'rgba(74, 222, 128, 0.14)',
+              border: '1px solid rgba(74, 222, 128, 0.38)',
+              color: 'var(--success)',
+              fontSize: 12,
+              textAlign: 'center',
             }}
           >
-            <span
-              className="live-dot"
-              style={{
-                width: 6,
-                height: 6,
-                background: connected ? 'var(--success)' : 'var(--danger)',
-                boxShadow: connected ? '0 0 8px var(--success)' : 'none',
-              }}
-            />
-            {connected ? '实时在线' : '重连中'}
-          </span>
-        </header>
+            {profileNotice}
+          </div>
+        )}
 
         {errorMsg && (
           <div style={{ color: 'var(--danger)', marginBottom: 12, fontSize: 13 }}>{errorMsg}</div>
@@ -232,13 +321,19 @@ export default function MobilePage() {
         )}
 
         <WinTicketModal tickets={sessionState.tickets} />
+        <EditProfileModal
+          open={editProfileOpen}
+          participant={person}
+          onClose={() => setEditProfileOpen(false)}
+          onSave={handleSaveProfile}
+        />
 
         {person.review_status === 'pending' ? (
           <div
             className="velvet-rim-card"
             style={{ padding: 24, borderRadius: 16, textAlign: 'center', lineHeight: 1.6 }}
           >
-            您的入池申请已提交，正在等待主持人或店员审核确认，审核通过后将自动切入抽奖池。
+            入池申请审核中，通过后自动入池
           </div>
         ) : person.review_status === 'rejected' ? (
           <div
@@ -250,7 +345,7 @@ export default function MobilePage() {
               color: 'var(--danger)',
             }}
           >
-            抱歉，您的入池申请未通过现场核验。
+            入池申请未通过
           </div>
         ) : (
           <MobileGamePad

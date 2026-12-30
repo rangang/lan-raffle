@@ -5,7 +5,7 @@ export default defineConfig({
   title: '星河抽奖',
   titleTemplate: ':title | 星河抽奖',
   description:
-    '纯本地离线、零云端依赖的三端互动抽奖与千人暖场游戏桌面系统，基于 Tauri v2 + React 19 + FastAPI + SQLite WAL 构建。',
+    '无需外网、零费用、一台电脑即可撑起 500~1,000 人现场的盛典大屏抽奖与暖场互动工具，内置 6 大炫酷抽奖视觉、仪式感倒计时烟花与 6 款全场互动游戏。',
   base: '/',
   cleanUrls: true,
   lastUpdated: true,
@@ -16,12 +16,13 @@ export default defineConfig({
     ['meta', { name: 'theme-color', content: '#14070b' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:url', content: 'https://raffle.ggbbx.cn/' }],
-    ['meta', { property: 'og:title', content: '星河抽奖 · 局域网互动抽奖现场系统' }],
+    ['meta', { property: 'og:title', content: '星河抽奖 · 无需外网的现场大屏抽奖与互动工具' }],
     [
       'meta',
       {
         property: 'og:description',
-        content: '纯本地离线、零云端依赖，一台主机稳定承载 500~1,000 人局域网扫码抽奖与六大暖场互动游戏。',
+        content:
+          '一台电脑即可稳定承载 500~1,000 人扫码抽奖、玩转 6 款暖场游戏与 6 大炫酷大屏视觉，酒店断外网也能稳稳办好每一场盛典。',
       },
     ],
   ],
@@ -31,76 +32,63 @@ export default defineConfig({
     siteTitle: '星河抽奖',
 
     nav: [
-      { text: '首页', link: '/' },
+      { text: '产品介绍', link: '/' },
       { text: '使用指南', link: '/guide/what-is-lan-raffle', activeMatch: '/guide/' },
       { text: '6 款互动游戏', link: '/games/interactive-games', activeMatch: '/games/' },
-      { text: '千人组网与运维', link: '/ops/venue-networking', activeMatch: '/ops/' },
-      { text: '下载桌面端', link: '/download' },
-      {
-        text: 'v1.0.6',
-        items: [
-          { text: '下载中心（macOS / Windows）', link: '/download' },
-          { text: 'GitHub Releases', link: 'https://github.com/rangang/lan-raffle/releases' },
-          { text: '开发与发版流水线', link: '/ops/development-and-release' },
-        ],
-      },
+      { text: '现场保障与答疑', link: '/ops/venue-networking', activeMatch: '/ops/' },
+      { text: '免费下载', link: '/download' },
     ],
 
     sidebar: {
       '/guide/': [
         {
-          text: '快速开始',
+          text: '快速认识',
           items: [
-            { text: '产品简介与三端离线架构', link: '/guide/what-is-lan-raffle' },
-            { text: '5 分钟快速上手与安装', link: '/guide/getting-started' },
+            { text: '产品亮点与适用场景', link: '/guide/what-is-lan-raffle' },
+            { text: '5 分钟快速上手指南', link: '/guide/getting-started' },
           ],
         },
         {
-          text: '三端实操手册',
+          text: '功能使用手册',
           items: [
-            { text: '导播主控台完全操作手册', link: '/guide/console-guide' },
-            { text: '大屏展示舞台与多屏投放', link: '/guide/stage-guide' },
-            { text: '手机参与端与防刷核销闭环', link: '/guide/mobile-and-redemption' },
-            { text: '品牌视觉、三轨音效与主题皮肤', link: '/guide/custom-studio' },
+            { text: '大屏抽奖视觉与仪式倒计时', link: '/guide/stage-guide' },
+            { text: '主持人导播台操作手册', link: '/guide/console-guide' },
+            { text: '观众手机参与与防伪领奖', link: '/guide/mobile-and-redemption' },
+            { text: '品牌定制、音乐与主题皮肤', link: '/guide/custom-studio' },
           ],
         },
         {
-          text: '进阶实战',
+          text: '更多玩法与准备',
           items: [
             { text: '6 款暖场互动游戏指南', link: '/games/interactive-games' },
-            { text: '千人会场物理组网清单', link: '/ops/venue-networking' },
+            { text: '大型活动现场准备清单', link: '/ops/venue-networking' },
           ],
         },
       ],
       '/games/': [
         {
           text: '暖场互动玩法',
-          items: [
-            { text: '6 款暖场互动游戏实战指南', link: '/games/interactive-games' },
-          ],
+          items: [{ text: '6 款暖场互动游戏指南', link: '/games/interactive-games' }],
         },
         {
-          text: '关联操作',
+          text: '配合使用',
           items: [
-            { text: '导播主控台操作手册', link: '/guide/console-guide' },
-            { text: '手机参与端交互说明', link: '/guide/mobile-and-redemption' },
+            { text: '主持人导播台操作手册', link: '/guide/console-guide' },
+            { text: '观众手机参与与防伪领奖', link: '/guide/mobile-and-redemption' },
           ],
         },
       ],
       '/ops/': [
         {
-          text: '大型会场部署与运维',
+          text: '活动现场安心保障',
           items: [
-            { text: '千人会场物理组网硬性清单', link: '/ops/venue-networking' },
-            { text: '千人压测、断电快照与复盘导出', link: '/ops/stress-test-and-export' },
-            { text: '本地开发、Sidecar 与自动发版', link: '/ops/development-and-release' },
-            { text: '现场常见问题排查（FAQ）', link: '/ops/faq' },
+            { text: '大型活动现场准备清单', link: '/ops/venue-networking' },
+            { text: '开场模拟演练、断电恢复与报表导出', link: '/ops/stress-test-and-export' },
+            { text: '活动现场常见问题解答', link: '/ops/faq' },
           ],
         },
       ],
     },
-
-    socialLinks: [{ icon: 'github', link: 'https://github.com/rangang/lan-raffle' }],
 
     outline: {
       level: [2, 3],
@@ -113,7 +101,7 @@ export default defineConfig({
     },
 
     lastUpdated: {
-      text: '最后更新于',
+      text: '更新于',
       formatOptions: {
         dateStyle: 'short',
         timeStyle: 'short',
@@ -121,9 +109,9 @@ export default defineConfig({
     },
 
     returnToTopLabel: '返回顶部',
-    sidebarMenuLabel: '文档目录',
-    darkModeSwitchLabel: '外观主题',
-    lightModeSwitchTitle: '切换浅色模式',
+    sidebarMenuLabel: '使用目录',
+    darkModeSwitchLabel: '页面外观',
+    lightModeSwitchTitle: '切换浅色阅读模式',
     darkModeSwitchTitle: '切换深色盛典模式',
 
     search: {
@@ -131,12 +119,12 @@ export default defineConfig({
       options: {
         translations: {
           button: {
-            buttonText: '搜索文档',
-            buttonAriaLabel: '搜索文档',
+            buttonText: '搜索使用帮助',
+            buttonAriaLabel: '搜索使用帮助',
           },
           modal: {
-            noResultsText: '未找到相关内容',
-            resetButtonTitle: '清除查询条件',
+            noResultsText: '没有找到相关内容，换个关键词试试',
+            resetButtonTitle: '清空搜索',
             footer: {
               selectText: '选择',
               navigateText: '切换',
@@ -148,8 +136,8 @@ export default defineConfig({
     },
 
     footer: {
-      message: '纯本地离线 · 零云端依赖 · 开源桌面盛典互动引擎',
-      copyright: 'Copyright © 2026 LAN Raffle Interactive Engine',
+      message: '星河抽奖 · 无需外网 · 免费好用的现场大屏抽奖与暖场互动工具',
+      copyright: 'Copyright © 2026 星河抽奖',
     },
   },
 })

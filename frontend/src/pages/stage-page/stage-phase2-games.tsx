@@ -425,7 +425,6 @@ export function CashRushStage({ game }: Phase2StageProps) {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
             <span
-              className="mono"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -433,7 +432,7 @@ export function CashRushStage({ game }: Phase2StageProps) {
                 borderRadius: 999,
                 fontSize: 12,
                 fontWeight: 700,
-                letterSpacing: 2,
+                letterSpacing: 1,
                 background: game.cash_is_finals
                   ? 'var(--champagne-gradient)'
                   : 'rgba(243, 198, 182, 0.14)',
@@ -441,7 +440,7 @@ export function CashRushStage({ game }: Phase2StageProps) {
                 border: '1px solid rgba(243, 198, 182, 0.48)',
               }}
             >
-              {game.cash_is_finals ? 'FINALS ROUND' : 'PRELIMINARY ROUND'}
+              {game.cash_is_finals ? '决赛轮' : '初赛轮'}
             </span>
             {finalistCount > 0 && (
               <span
@@ -486,7 +485,7 @@ export function CashRushStage({ game }: Phase2StageProps) {
             color: 'var(--on-surface-variant)',
           }}
         >
-          请全场手机准备，向上疾速滑钞票，手速 Top 10 榜单即将点亮...
+          等待开赛，排行榜即将点亮...
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
@@ -607,9 +606,6 @@ export function MajorityVoteStage({ game }: Phase2StageProps) {
         }}
       >
         <div>
-          <div className="mono" style={{ fontSize: 12, letterSpacing: 3, color: 'var(--primary)', marginBottom: 4 }}>
-            MAJORITY CONSENSUS · AUDIENCE PULSE
-          </div>
           <h2 className="champagne-text" style={{ fontSize: 34, fontWeight: 800 }}>
             心有灵犀 · 多数派默契挑战
           </h2>
@@ -699,7 +695,6 @@ export function MajorityVoteStage({ game }: Phase2StageProps) {
                     <span>{opt}</span>
                     {isWinner && (
                       <span
-                        className="mono"
                         style={{
                           marginLeft: 10,
                           fontSize: 11,
@@ -710,7 +705,7 @@ export function MajorityVoteStage({ game }: Phase2StageProps) {
                           border: '1px solid rgba(74, 222, 128, 0.45)',
                         }}
                       >
-                        MAJORITY
+                        多数派
                       </span>
                     )}
                   </div>
@@ -739,10 +734,7 @@ export function MajorityVoteStage({ game }: Phase2StageProps) {
                 borderColor: 'rgba(245, 208, 169, 0.72)',
               }}
             >
-              <div className="mono" style={{ fontSize: 11, letterSpacing: 2.5, color: 'var(--primary)' }}>
-                OUTLIER SPOTLIGHT
-              </div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--secondary)', marginTop: 4 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--secondary)' }}>
                 全场显眼包
               </div>
               <div className="champagne-text" style={{ fontSize: 30, fontWeight: 800, margin: '6px 0 8px' }}>
@@ -766,11 +758,8 @@ export function MajorityVoteStage({ game }: Phase2StageProps) {
               }}
             >
               <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--primary)' }}>
-                默契累计积分 TOP 5
+                默契榜前 5 名
               </h3>
-              <span className="mono" style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>
-                CONSENSUS SCORE
-              </span>
             </div>
 
             {game.majority_top5.length === 0 ? (
@@ -948,9 +937,6 @@ export function MosaicRevealStage({ game }: Phase2StageProps) {
         }}
       >
         <div>
-          <div className="mono" style={{ fontSize: 12, letterSpacing: 3, color: 'var(--primary)', marginBottom: 4 }}>
-            OFFLINE MOSAIC REVEAL · SPEED GUESS
-          </div>
           <h2 className="champagne-text" style={{ fontSize: 34, fontWeight: 800 }}>
             马赛克大揭秘 · 猜图王
           </h2>
@@ -995,7 +981,6 @@ export function MosaicRevealStage({ game }: Phase2StageProps) {
             }}
           />
           <div
-            className="mono"
             style={{
               width: '100%',
               display: 'flex',
@@ -1004,8 +989,8 @@ export function MosaicRevealStage({ game }: Phase2StageProps) {
               color: 'var(--on-surface-variant)',
             }}
           >
-            <span>RESOLUTION CLARITY</span>
-            <strong style={{ color: 'var(--primary)' }}>{clarityPercent}%</strong>
+            <span>清晰度</span>
+            <strong className="mono" style={{ color: 'var(--primary)' }}>{clarityPercent}%</strong>
           </div>
         </div>
 
@@ -1065,8 +1050,8 @@ export function MosaicRevealStage({ game }: Phase2StageProps) {
                     {opt}
                   </span>
                   {isCorrect && (
-                    <span className="mono" style={{ fontSize: 12, color: 'var(--success)' }}>
-                      CORRECT
+                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--success)' }}>
+                      正确
                     </span>
                   )}
                 </div>
@@ -1085,11 +1070,8 @@ export function MosaicRevealStage({ game }: Phase2StageProps) {
               }}
             >
               <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--primary)' }}>
-                极速猜中积分榜 TOP 5
+                猜中榜前 5 名
               </h3>
-              <span className="mono" style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>
-                FASTEST DETECTIVES
-              </span>
             </div>
 
             {game.mosaic_top5.length === 0 ? (

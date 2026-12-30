@@ -84,8 +84,12 @@ export const SCENE_PRESET_LABELS: Record<ScenePreset, string> = {
  * 抽奖大屏视觉模式中文映射表
  */
 export const VISUAL_THEME_LABELS: Record<VisualTheme, string> = {
-  sphere_3d: '3D 星球',
-  lucky_wheel: '大转盘',
+  sphere_3d: '3D 星河',
+  helix_3d: '3D 双螺旋',
+  grid_3d: '3D 量子矩阵',
+  slot_machine: '霓虹老虎机',
+  marquee_grid: '炫光跑马灯',
+  lucky_wheel: '幸运大转盘',
 }
 
 /**

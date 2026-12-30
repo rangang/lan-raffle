@@ -20,6 +20,7 @@ from app.model.base import (
     ensure_sqlite_schema_migrations,
 )
 import app.model.entities  # noqa: F401
+from app.schema.session_schema import StageControlState
 from app.service import session_service
 from app.service.broadcast_hub import AsymmetricBroadcastHub
 from app.service.game_engine_service import InMemoryGameEngine
@@ -101,8 +102,13 @@ def create_app(custom_settings: Optional[AppSettings] = None) -> FastAPI:
         app_instance.state.session_factory = session_factory
         app_instance.state.broadcast_hub = AsymmetricBroadcastHub()
         app_instance.state.game_engine = InMemoryGameEngine()
+        app_instance.state.stage_control = StageControlState()
         app_instance.state.apply_rate_limiter = SlidingWindowRateLimiter(
             max_requests=5,
+            window_seconds=60.0,
+        )
+        app_instance.state.avatar_upload_rate_limiter = SlidingWindowRateLimiter(
+            max_requests=10,
             window_seconds=60.0,
         )
         app_instance.state.ws_barrage_limiter = SlidingWindowRateLimiter(
@@ -143,6 +149,11 @@ def create_app(custom_settings: Optional[AppSettings] = None) -> FastAPI:
         if request.url.path.startswith("/media/"):
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @app.get("/api/v1/health")
+    async def health_check() -> Dict[str, str]:
+        """轻量级健康探测接口，供桌面端边车就绪探活使用，避免触发数据库查询"""
+        return {"status": "ok"}
 
     app.include_router(admin_router.router)
     app.include_router(stage_router.router)

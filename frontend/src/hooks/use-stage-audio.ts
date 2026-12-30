@@ -25,6 +25,9 @@ export interface StageAudioControls {
   setSfxVolume: (volume: number) => void
   playFanfare: () => void
   playCueSfx: (kind: CueSfxKind) => void
+  playCountdownTick: (remainingSec: number) => void
+  startDrawBuildUp: (durationSec?: number) => () => void
+  setAmbientRunning: (running: boolean) => void
   toggleAmbientPulse: () => void
 }
 
@@ -379,6 +382,150 @@ export function useStageAudio(
     [acquireHtmlAudio, playSynthCueSfx],
   )
 
+  /**
+   * 播放开奖蓄力节奏音效（加速鼓点 + 星辰拨片滴答 + 柔和上升铺底 + 结尾减速悬念），
+   * 返回停止句柄以便提前取消或卸载时静默收尾
+   * @param durationSec 开奖演出总时长（秒），默认 5.2 秒
+   * @returns 停止当前蓄力音效的清理函数
+   */
+  const startDrawBuildUp = useCallback(
+    (durationSec = 5.2): (() => void) => {
+      const level = Math.max(sfxVolumeRef.current, fanfareVolumeRef.current * 0.85)
+      if (masterMutedRef.current || level <= 0.001) {
+        return () => undefined
+      }
+      const ctx = ensureContext()
+      if (!ctx) {
+        return () => undefined
+      }
+
+      const now = ctx.currentTime
+      const activeNodes: AudioScheduledSourceNode[] = []
+      const masterGain = ctx.createGain()
+      masterGain.gain.setValueAtTime(1, now)
+      masterGain.connect(ctx.destination)
+
+      // 1. 生成贴合「起势加速 → 高潮巡航 → 减速定格」节奏曲线的滴答时间点
+      const tickOffsets: number[] = []
+      let cursor = 0.05
+      const accelEnd = durationSec * 0.29
+      const cruiseEnd = durationSec * 0.7
+      const stopBefore = Math.max(0.4, durationSec - 0.16)
+
+      while (cursor < stopBefore) {
+        tickOffsets.push(cursor)
+        if (cursor < accelEnd) {
+          const t = cursor / accelEnd
+          cursor += 0.24 - t * 0.12
+        } else if (cursor < cruiseEnd) {
+          cursor += 0.118
+        } else {
+          const t = (cursor - cruiseEnd) / Math.max(0.2, stopBefore - cruiseEnd)
+          cursor += 0.125 + t * t * 0.29
+        }
+      }
+
+      // 2. 调度清脆星辰拨片滴答音 + 每 4 拍低频激情鼓点
+      const baseScale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5]
+      tickOffsets.forEach((offset, idx) => {
+        const t0 = now + offset
+        const progress = Math.min(1, offset / durationSec)
+        const isFinalBeat = idx === tickOffsets.length - 1
+        const isAccent = idx % 4 === 0 || isFinalBeat
+
+        // 清脆拨片音（音高随紧张度小幅攀升，末拍稳重收束）
+        const tickOsc = ctx.createOscillator()
+        const tickGain = ctx.createGain()
+        const noteFreq = isFinalBeat
+          ? 783.99
+          : baseScale[idx % baseScale.length] * (1 + progress * 0.14)
+        const tickPeak = level * (isAccent ? 0.16 : 0.095)
+        const tickDur = isFinalBeat ? 0.24 : 0.075
+
+        tickOsc.type = isAccent ? 'triangle' : 'sine'
+        tickOsc.frequency.setValueAtTime(noteFreq, t0)
+        tickGain.gain.setValueAtTime(0.0001, t0)
+        tickGain.gain.exponentialRampToValueAtTime(tickPeak, t0 + 0.008)
+        tickGain.gain.exponentialRampToValueAtTime(0.0001, t0 + tickDur)
+
+        tickOsc.connect(tickGain)
+        tickGain.connect(masterGain)
+        tickOsc.start(t0)
+        tickOsc.stop(t0 + tickDur + 0.02)
+        activeNodes.push(tickOsc)
+
+        // 重拍低频鼓点（kick 扫频），营造现场律动与兴奋感
+        if (isAccent) {
+          const kickOsc = ctx.createOscillator()
+          const kickGain = ctx.createGain()
+          const kickDur = isFinalBeat ? 0.28 : 0.16
+          const kickPeak = level * (isFinalBeat ? 0.3 : 0.22)
+
+          kickOsc.type = 'sine'
+          kickOsc.frequency.setValueAtTime(isFinalBeat ? 112 : 96, t0)
+          kickOsc.frequency.exponentialRampToValueAtTime(42, t0 + kickDur)
+
+          kickGain.gain.setValueAtTime(0.0001, t0)
+          kickGain.gain.exponentialRampToValueAtTime(kickPeak, t0 + 0.01)
+          kickGain.gain.exponentialRampToValueAtTime(0.0001, t0 + kickDur)
+
+          kickOsc.connect(kickGain)
+          kickGain.connect(masterGain)
+          kickOsc.start(t0)
+          kickOsc.stop(t0 + kickDur + 0.02)
+          activeNodes.push(kickOsc)
+        }
+      })
+
+      // 3. 柔和上升合成铺底（Riser），持续拉升期待张力并在揭晓前干净收束
+      const riserOsc = ctx.createOscillator()
+      const riserFilter = ctx.createBiquadFilter()
+      const riserGain = ctx.createGain()
+      const riserEnd = now + Math.max(0.5, durationSec - 0.12)
+
+      riserOsc.type = 'sawtooth'
+      riserOsc.frequency.setValueAtTime(146.83, now)
+      riserOsc.frequency.exponentialRampToValueAtTime(440, riserEnd)
+
+      riserFilter.type = 'lowpass'
+      riserFilter.frequency.setValueAtTime(320, now)
+      riserFilter.frequency.exponentialRampToValueAtTime(1650, riserEnd)
+
+      riserGain.gain.setValueAtTime(0.0001, now)
+      riserGain.gain.exponentialRampToValueAtTime(level * 0.065, now + durationSec * 0.65)
+      riserGain.gain.exponentialRampToValueAtTime(0.0001, riserEnd)
+
+      riserOsc.connect(riserFilter)
+      riserFilter.connect(riserGain)
+      riserGain.connect(masterGain)
+      riserOsc.start(now)
+      riserOsc.stop(riserEnd + 0.03)
+      activeNodes.push(riserOsc)
+
+      let stopped = false
+      return () => {
+        if (stopped) return
+        stopped = true
+        const stopAt = ctx.currentTime
+        try {
+          masterGain.gain.cancelScheduledValues(stopAt)
+          masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), stopAt)
+          masterGain.gain.exponentialRampToValueAtTime(0.0001, stopAt + 0.04)
+          activeNodes.forEach((node) => {
+            try {
+              node.stop(stopAt + 0.05)
+            } catch {
+              // 忽略已自然结束的音频节点
+            }
+          })
+        } catch {
+          // 忽略音频上下文已关闭时的清理异常
+        }
+      }
+    },
+    [ensureContext],
+  )
+
   const triggerAmbientBeat = useCallback(() => {
     if (masterMutedRef.current || bgmVolumeRef.current <= 0.001) return
     const ctx = ensureContext()
@@ -469,19 +616,29 @@ export function useStageAudio(
   }, [acquireHtmlAudio, startSynthAmbient, stopAmbientInternal, stopSynthAmbient])
 
   /**
+   * 显式设定背景音乐播放状态（供大屏响应主控台远程遥控同步）
+   * @param running 是否播放背景音乐
+   */
+  const setAmbientRunningState = useCallback(
+    (running: boolean) => {
+      if (ambientRunningRef.current === running) return
+      ambientRunningRef.current = running
+      setAmbientRunning(running)
+      if (running) {
+        startActiveAmbient()
+      } else {
+        stopAmbientInternal()
+      }
+    },
+    [startActiveAmbient, stopAmbientInternal],
+  )
+
+  /**
    * 启停背景音乐（优先循环播放自定义 BGM 音频，未上传时无缝使用内置低频盛典脉冲）
    */
   const toggleAmbientPulse = useCallback(() => {
-    if (ambientRunningRef.current) {
-      ambientRunningRef.current = false
-      stopAmbientInternal()
-      setAmbientRunning(false)
-      return
-    }
-    ambientRunningRef.current = true
-    setAmbientRunning(true)
-    startActiveAmbient()
-  }, [startActiveAmbient, stopAmbientInternal])
+    setAmbientRunningState(!ambientRunningRef.current)
+  }, [setAmbientRunningState])
 
   // NOTE: 运行中热更新或清除自定义 BGM 时，立即无缝切轨或回退内置脉冲
   useEffect(() => {
@@ -509,6 +666,38 @@ export function useStageAudio(
     }
   }, [stopAmbientInternal])
 
+  /**
+   * 播放倒计时最后 10 秒节拍提示音（10~4 秒稳重脉冲，3~1 秒高音升调冲刺）
+   * @param remainingSec 当前倒数剩余整数秒
+   */
+  const playCountdownTick = useCallback(
+    (remainingSec: number) => {
+      if (masterMutedRef.current) return
+      const vol = clampVolume(sfxVolumeRef.current)
+      if (vol <= 0.001) return
+      const ctx = ensureContext()
+      if (!ctx) return
+
+      const now = ctx.currentTime
+      const isFinalThree = remainingSec <= 3
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = isFinalThree ? 'triangle' : 'sine'
+      osc.frequency.setValueAtTime(isFinalThree ? 880 : 523.25, now)
+      osc.frequency.exponentialRampToValueAtTime(isFinalThree ? 1174.66 : 392, now + 0.14)
+
+      gain.gain.setValueAtTime(0.0001, now)
+      gain.gain.linearRampToValueAtTime(0.28 * vol, now + 0.012)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2)
+
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.22)
+    },
+    [ensureContext],
+  )
+
   return {
     masterMuted,
     bgmVolume,
@@ -522,6 +711,9 @@ export function useStageAudio(
     setSfxVolume,
     playFanfare,
     playCueSfx,
+    playCountdownTick,
+    startDrawBuildUp,
+    setAmbientRunning: setAmbientRunningState,
     toggleAmbientPulse,
   }
 }

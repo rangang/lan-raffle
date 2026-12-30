@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import {
-  ACCELERATED_BASE_URL,
   DEFAULT_VERSION,
   GITHUB_RELEASES_URL,
   buildDefaultDownloadBundle,
@@ -34,7 +33,7 @@ onMounted(async () => {
     <div class="gala-dl-topbar">
       <div class="gala-dl-meta">
         <span class="gala-ver-badge">最新版本：v{{ bundle.version }}</span>
-        <span class="gala-cdn-badge">国内加速通道：{{ ACCELERATED_BASE_URL.replace(/^https?:\/\//, '') }}</span>
+        <span class="gala-cdn-badge">支持国内高速直连下载</span>
       </div>
       <a
         :href="GITHUB_RELEASES_URL"
@@ -42,7 +41,7 @@ onMounted(async () => {
         rel="noopener noreferrer"
         class="gala-releases-all"
       >
-        查看全部历史版本（GitHub Releases）↗
+        查看全部历史版本 ↗
       </a>
     </div>
 
@@ -51,11 +50,11 @@ onMounted(async () => {
       <div class="gala-dl-card" :class="{ recommended: detectedPlatform === 'macArm64' }">
         <div class="dl-card-head">
           <div class="dl-title-row">
-            <h3>macOS（Apple Silicon）</h3>
+            <h3>苹果 Mac（M 系列芯片）</h3>
             <span class="dl-arch">M1 / M2 / M3 / M4</span>
-            <span v-if="detectedPlatform === 'macArm64'" class="dl-rec">当前设备推荐</span>
+            <span v-if="detectedPlatform === 'macArm64'" class="dl-rec">当前电脑推荐</span>
           </div>
-          <p>原生 ARM64 架构 DMG 安装包，内置离线边车与 Retina 双屏投放</p>
+          <p>适用于 2020 年以后新款 MacBook / iMac，拖入应用程序即可使用</p>
         </div>
 
         <div class="dl-file-box">
@@ -71,14 +70,14 @@ onMounted(async () => {
             class="dl-btn dl-btn-primary"
             rel="noopener noreferrer"
           >
-            ⚡ 国内加速下载
+            ⚡ 国内高速下载
           </a>
           <a
             :href="bundle.platforms.macArm64.githubUrl"
             class="dl-btn dl-btn-secondary"
             rel="noopener noreferrer"
           >
-            GitHub 直连
+            备用通道
           </a>
         </div>
       </div>
@@ -87,10 +86,10 @@ onMounted(async () => {
       <div class="gala-dl-card">
         <div class="dl-card-head">
           <div class="dl-title-row">
-            <h3>macOS（Intel 芯片）</h3>
-            <span class="dl-arch">x86_64</span>
+            <h3>苹果 Mac（Intel 芯片）</h3>
+            <span class="dl-arch">经典款 Mac</span>
           </div>
-          <p>适用于 Intel 处理器旧款 MacBook / iMac，同样开箱即用</p>
+          <p>适用于较早期 Intel 芯片的 MacBook / iMac，同样双击开箱即用</p>
         </div>
 
         <div class="dl-file-box">
@@ -106,14 +105,14 @@ onMounted(async () => {
             class="dl-btn dl-btn-primary"
             rel="noopener noreferrer"
           >
-            ⚡ 国内加速下载
+            ⚡ 国内高速下载
           </a>
           <a
             :href="bundle.platforms.macX64.githubUrl"
             class="dl-btn dl-btn-secondary"
             rel="noopener noreferrer"
           >
-            GitHub 直连
+            备用通道
           </a>
         </div>
       </div>
@@ -123,10 +122,10 @@ onMounted(async () => {
         <div class="dl-card-head">
           <div class="dl-title-row">
             <h3>Windows 10 / 11</h3>
-            <span class="dl-arch">x64</span>
-            <span v-if="detectedPlatform === 'winX64'" class="dl-rec">当前设备推荐</span>
+            <span class="dl-arch">64 位通用</span>
+            <span v-if="detectedPlatform === 'winX64'" class="dl-rec">当前电脑推荐</span>
           </div>
-          <p>64 位桌面安装向导，内置 Python 独立边车与混合 DPI 扩展屏支持</p>
+          <p>适用于主流 Windows 笔记本与台式机，双击向导一键完成安装</p>
         </div>
 
         <div class="dl-file-box">
@@ -142,21 +141,21 @@ onMounted(async () => {
             class="dl-btn dl-btn-primary"
             rel="noopener noreferrer"
           >
-            ⚡ 国内加速下载
+            ⚡ 国内高速下载
           </a>
           <a
             :href="bundle.platforms.winX64.githubUrl"
             class="dl-btn dl-btn-secondary"
             rel="noopener noreferrer"
           >
-            GitHub 直连
+            备用通道
           </a>
         </div>
       </div>
     </div>
 
     <p class="gala-dl-note">
-      提示：桌面端内置「<strong>dl-raffle.ggbbx.cn</strong> 国内加速优先 + <strong>GitHub Releases</strong> 自动降级」双线路签名更新；在纯离线会场断网环境下静默跳过检查，绝不弹窗干扰演出。
+      提示：安装完成后可完全断网使用；日常联网时软件会在后台温和提醒新版本，方便一键升级，在纯离线活动现场绝不弹窗干扰。
     </p>
   </div>
 </template>

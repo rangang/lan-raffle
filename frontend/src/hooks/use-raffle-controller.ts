@@ -65,6 +65,33 @@ export function useRaffleController(onStateChanged: () => Promise<void>) {
     [onStateChanged],
   )
 
+  const resetPrize = useCallback(
+    async (prizeId: number) => {
+      const result = await requestJson<{ reset: boolean; prize_id: number; cleared_count: number }>(
+        `/api/v1/admin/prizes/${prizeId}/reset`,
+        {
+          method: 'POST',
+        },
+      )
+      setLastDrawnWinners([])
+      await onStateChanged()
+      return result
+    },
+    [onStateChanged],
+  )
+
+  const resetAllRaffle = useCallback(async () => {
+    const result = await requestJson<{ reset: boolean; cleared_count: number }>(
+      '/api/v1/admin/raffle/reset',
+      {
+        method: 'POST',
+      },
+    )
+    setLastDrawnWinners([])
+    await onStateChanged()
+    return result
+  }, [onStateChanged])
+
   const executeDraw = useCallback(
     async (params: {
       prize_tier_id: number
@@ -128,6 +155,8 @@ export function useRaffleController(onStateChanged: () => Promise<void>) {
     createPrize,
     updatePrize,
     deletePrize,
+    resetPrize,
+    resetAllRaffle,
     executeDraw,
     forfeitAndRedraw,
     redeemTicketCode,

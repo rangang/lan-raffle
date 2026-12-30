@@ -41,10 +41,27 @@ export function useParticipantSession() {
       group_name: string
       identifier_code: string
       entry_pin?: string
+      avatar_url?: string | null
     }) => {
       setErrorMsg('')
       const res = await requestJson<ParticipantMePayload>('/api/v1/participant/apply', {
         method: 'POST',
+        body: JSON.stringify(input),
+      })
+      setSessionState(res)
+    },
+    [],
+  )
+
+  const updateSelfProfile = useCallback(
+    async (input: {
+      display_name?: string
+      group_name?: string
+      avatar_url?: string | null
+    }) => {
+      setErrorMsg('')
+      const res = await requestJson<ParticipantMePayload>('/api/v1/participant/me', {
+        method: 'PATCH',
         body: JSON.stringify(input),
       })
       setSessionState(res)
@@ -85,6 +102,7 @@ export function useParticipantSession() {
     errorMsg,
     refreshMe,
     submitJoinApplication,
+    updateSelfProfile,
     appendTicket,
     markTicketRedeemed,
   }

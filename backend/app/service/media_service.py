@@ -11,9 +11,12 @@ from app.service import auth_service
 ALLOWED_IMAGE_EXTENSIONS: frozenset[str] = frozenset(
     {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 )
+ALLOWED_AVATAR_EXTENSIONS: frozenset[str] = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 ALLOWED_AUDIO_EXTENSIONS: frozenset[str] = frozenset({".mp3", ".wav", ".ogg", ".m4a"})
 MAX_IMAGE_UPLOAD_BYTES: int = 8 * 1024 * 1024
+MAX_AVATAR_UPLOAD_BYTES: int = 2 * 1024 * 1024
 MAX_AUDIO_UPLOAD_BYTES: int = 20 * 1024 * 1024
+AVATAR_FILENAME_PREFIX: str = "avatar_"
 # NOTE: 严格限制可删除媒体文件名字符集，杜绝路径穿越与特殊控制字符
 _SAFE_MEDIA_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -110,6 +113,44 @@ async def save_uploaded_media(
     }
 
 
+async def save_participant_avatar(
+    settings: AppSettings,
+    filename: str,
+    raw_bytes: bytes,
+) -> Dict[str, str]:
+    """
+    校验手机端观众上传的头像图片（扩展名白名单、魔数与 2MB 体积上限），
+    以 avatar_ 前缀的密码学随机文件名异步落盘并返回离线静态访问路径
+    """
+    if not raw_bytes:
+        raise ValueError("上传头像内容不能为空")
+    if len(raw_bytes) > MAX_AVATAR_UPLOAD_BYTES:
+        raise ValueError("头像文件大小不能超过 2MB")
+
+    ext = Path(filename).suffix.lower()
+    if ext not in ALLOWED_AVATAR_EXTENSIONS:
+        raise ValueError("仅支持 PNG / JPG / WebP 格式头像图片")
+
+    if not _matches_magic_bytes(ext, raw_bytes):
+        raise ValueError("头像文件内容与扩展名不匹配，已拒绝上传")
+
+    media_dir = settings.resolved_media_dir
+    # NOTE: 强制使用 avatar_ 前缀 + 随机十六进制文件名，与导播品牌素材物理区分并阻断路径穿越
+    safe_name = f"{AVATAR_FILENAME_PREFIX}{secrets.token_hex(12)}{ext}"
+    target_path = media_dir / safe_name
+    await asyncio.to_thread(_write_media_file_sync, media_dir, target_path, raw_bytes)
+
+    logger.info(
+        "Participant avatar saved: filename=%s size_bytes=%d",
+        safe_name,
+        len(raw_bytes),
+    )
+    return {
+        "url": f"/media/{safe_name}",
+        "filename": safe_name,
+    }
+
+
 def _scan_media_dir_sync(media_dir: Path) -> List[Dict[str, Any]]:
     """在工作线程中扫描本地上传目录并按修改时间倒序构建媒体清单"""
     if not media_dir.exists() or not media_dir.is_dir():
@@ -118,6 +159,9 @@ def _scan_media_dir_sync(media_dir: Path) -> List[Dict[str, Any]]:
     entries: List[Tuple[int, str, Dict[str, Any]]] = []
     for item in media_dir.iterdir():
         if not item.is_file():
+            continue
+        # NOTE: 观众扫码上传的头像不混入导播品牌素材库列表，避免大场次活动素材面板被刷屏
+        if item.name.startswith(AVATAR_FILENAME_PREFIX):
             continue
         ext = item.suffix.lower()
         if ext in ALLOWED_IMAGE_EXTENSIONS:

@@ -177,6 +177,78 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the check_app_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-check-app-update",
+          "markdownDescription": "Enables the check_app_update command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_app_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-app-version",
+          "markdownDescription": "Enables the get_app_version command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_bootstrap_token command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-bootstrap-token",
+          "markdownDescription": "Enables the get_bootstrap_token command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_cached_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-cached-update",
+          "markdownDescription": "Enables the get_cached_update command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the install_app_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-install-app-update",
+          "markdownDescription": "Enables the install_app_update command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_stage_on_secondary_monitor command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-stage-on-secondary-monitor",
+          "markdownDescription": "Enables the open_stage_on_secondary_monitor command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the check_app_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-check-app-update",
+          "markdownDescription": "Denies the check_app_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_app_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-app-version",
+          "markdownDescription": "Denies the get_app_version command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_bootstrap_token command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-bootstrap-token",
+          "markdownDescription": "Denies the get_bootstrap_token command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_cached_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-cached-update",
+          "markdownDescription": "Denies the get_cached_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the install_app_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-install-app-update",
+          "markdownDescription": "Denies the install_app_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_stage_on_secondary_monitor command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-stage-on-secondary-monitor",
+          "markdownDescription": "Denies the open_stage_on_secondary_monitor command without any pre-configured scope."
+        },
+        {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",
           "type": "string",
           "const": "core:default",

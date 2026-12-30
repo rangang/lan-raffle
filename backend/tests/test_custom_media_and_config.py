@@ -372,3 +372,59 @@ async def test_sqlite_schema_migration_and_legacy_snapshot_restore(tmp_path: Pat
             assert restored.custom_config_json == "{}"
     finally:
         await engine.dispose()
+
+
+def test_stage_control_update_and_init_sync(tmp_path: Path) -> None:
+    """验证主控台遥控大屏显示模式、元素显隐与音频状态，并同步至 /stage/init 与 /admin/dashboard"""
+    settings = _build_test_settings(tmp_path)
+    app = create_app(custom_settings=settings)
+
+    with TestClient(app) as client:
+        # 未鉴权请求必须被拒绝
+        unauth_resp = client.put(
+            "/api/v1/admin/stage/control",
+            json={"visual_mode": "lucky_wheel"},
+        )
+        assert unauth_resp.status_code == 403
+
+        _bootstrap_admin_client(client, settings.host_admin_token)
+
+        # 初始状态检查
+        init_before = client.get("/api/v1/stage/init")
+        assert init_before.status_code == 200
+        ctrl_before = init_before.json()["stage_control"]
+        assert ctrl_before["visual_mode"] == "auto"
+        assert ctrl_before["show_qr"] is True
+        assert ctrl_before["bgm_playing"] is False
+        assert ctrl_before["master_muted"] is True
+
+        # 主控台更新显示模式、隐藏二维码与人数，并开启背景音乐（应自动解除静音）
+        update_resp = client.put(
+            "/api/v1/admin/stage/control",
+            json={
+                "visual_mode": "lucky_wheel",
+                "show_qr": False,
+                "show_participant_count": False,
+                "bgm_playing": True,
+                "bgm_volume": 0.6,
+                "dismiss_spotlight": True,
+            },
+        )
+        assert update_resp.status_code == 200
+        updated = update_resp.json()
+        assert updated["visual_mode"] == "lucky_wheel"
+        assert updated["show_qr"] is False
+        assert updated["show_participant_count"] is False
+        assert updated["show_prize_badge"] is True
+        assert updated["bgm_playing"] is True
+        assert updated["master_muted"] is False
+        assert updated["bgm_volume"] == 0.6
+
+        # /stage/init 与 /admin/dashboard 均应返回同步后的最新状态
+        init_after = client.get("/api/v1/stage/init")
+        assert init_after.status_code == 200
+        assert init_after.json()["stage_control"] == updated
+
+        dash_resp = client.get("/api/v1/admin/dashboard")
+        assert dash_resp.status_code == 200
+        assert dash_resp.json()["stage_control"] == updated

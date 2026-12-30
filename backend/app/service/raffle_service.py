@@ -139,6 +139,7 @@ def to_winner_admin_view(record: WinRecord, prize: PrizeTier, person: Participan
         display_name=person.display_name,
         group_name=person.group_name,
         masked_identifier=mask_identifier(person.identifier_code),
+        avatar_url=person.avatar_url,
         status=record.status,
         redemption_code=record.redemption_code,
     )
@@ -315,6 +316,75 @@ async def delete_prize(
         await raffle_repo.delete_prize_tier(db, prize)
         await snapshot_repo.save_snapshot(db, settings.snapshot_dir, reason=f"delete_prize_{prize_id}")
         logger.info("Prize tier deleted: prize_id=%s", prize_id)
+
+
+async def reset_prize_wins(
+    db: AsyncSession,
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+    prize_id: int,
+) -> int:
+    """
+    清空指定奖项的全部中奖记录并释放全部名额（清空前自动备份快照，支持随时回滚）
+    """
+    auth_service.verify_host_admin(client_host, admin_token, settings)
+    async with _RAFFLE_OP_LOCK:
+        active_session = await session_repo.get_or_create_active_session(db)
+        prize = await raffle_repo.get_prize_tier(db, prize_id)
+        if prize is None or prize.session_id != active_session.id:
+            raise FileNotFoundError("所选奖项不存在")
+
+        existing_count = await raffle_repo.count_all_wins_for_tier(db, prize.id)
+        if existing_count == 0:
+            return 0
+
+        # NOTE: 高危清空操作前先落盘一份备份快照，避免误点后无法找回中奖记录
+        await snapshot_repo.save_snapshot(
+            db, settings.snapshot_dir, reason=f"before_reset_prize_{prize_id}"
+        )
+        cleared_count = await raffle_repo.delete_wins_for_tier(db, active_session.id, prize.id)
+        await snapshot_repo.save_snapshot(
+            db, settings.snapshot_dir, reason=f"reset_prize_{prize_id}"
+        )
+        logger.info(
+            "Prize wins reset: prize_id=%s cleared_count=%s",
+            prize_id,
+            cleared_count,
+        )
+        return cleared_count
+
+
+async def reset_all_session_wins(
+    db: AsyncSession,
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+) -> int:
+    """
+    一键清空当前场次所有奖项的中奖记录并释放全部名额，保留名单与奖项配置
+    """
+    auth_service.verify_host_admin(client_host, admin_token, settings)
+    async with _RAFFLE_OP_LOCK:
+        active_session = await session_repo.get_or_create_active_session(db)
+        existing_details = await raffle_repo.list_win_details(db, active_session.id)
+        if not existing_details:
+            return 0
+
+        # NOTE: 清空全场中奖记录前先自动备份一份快照，保障现场容灾可逆
+        await snapshot_repo.save_snapshot(
+            db, settings.snapshot_dir, reason="before_reset_raffle"
+        )
+        cleared_count = await raffle_repo.delete_all_wins_for_session(db, active_session.id)
+        await snapshot_repo.save_snapshot(
+            db, settings.snapshot_dir, reason="reset_raffle"
+        )
+        logger.info(
+            "Session raffle wins reset: session_id=%s cleared_count=%s",
+            active_session.id,
+            cleared_count,
+        )
+        return cleared_count
 
 
 async def list_prizes_with_progress(db: AsyncSession, session_id: int) -> List[PrizeTierView]:

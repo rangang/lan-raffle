@@ -110,6 +110,34 @@ async def delete_forfeited_wins_for_participant(
     return int(res.rowcount or 0)
 
 
+async def delete_wins_for_tier(
+    db: AsyncSession,
+    session_id: int,
+    prize_tier_id: int,
+) -> int:
+    """清空指定奖项下全部中奖记录（含有效、已核销与已作废），释放全部名额"""
+    res = await db.execute(
+        delete(WinRecord).where(
+            WinRecord.session_id == session_id,
+            WinRecord.prize_tier_id == prize_tier_id,
+        )
+    )
+    await db.commit()
+    return int(res.rowcount or 0)
+
+
+async def delete_all_wins_for_session(
+    db: AsyncSession,
+    session_id: int,
+) -> int:
+    """清空当前场次下全部奖项的中奖记录，保留名单与奖项配置"""
+    res = await db.execute(
+        delete(WinRecord).where(WinRecord.session_id == session_id)
+    )
+    await db.commit()
+    return int(res.rowcount or 0)
+
+
 async def save_win_records(
     db: AsyncSession,
     records: List[WinRecord],

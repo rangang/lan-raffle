@@ -1,7 +1,14 @@
 from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
-VisualThemeType = Literal["sphere_3d", "lucky_wheel"]
+VisualThemeType = Literal[
+    "sphere_3d",
+    "helix_3d",
+    "grid_3d",
+    "slot_machine",
+    "marquee_grid",
+    "lucky_wheel",
+]
 
 
 class PrizeTierCreateRequest(BaseModel):
@@ -83,6 +90,7 @@ class WinnerPublicView(BaseModel):
     display_name: str
     group_name: str
     masked_identifier: str
+    avatar_url: Optional[str] = None
     status: str
 
 

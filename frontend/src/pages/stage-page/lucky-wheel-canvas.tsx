@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import gsap from 'gsap'
+import { ParticipantAvatar } from '../../components/participant-avatar'
 import type { ParticipantPublic, WinnerPublic } from '../../types/domain'
 import { resolveCanvasThemePalette, type ThemeSkin } from '../../utils/theme-skin'
 
@@ -198,9 +199,9 @@ export function LuckyWheelCanvas({
       ctx.lineWidth = 2.5
       ctx.stroke()
       ctx.fillStyle = palette.accentGold
-      ctx.font = '700 13px ui-monospace, SFMono-Regular, monospace'
+      ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
       ctx.textAlign = 'center'
-      ctx.fillText('DRAW', 0, 5)
+      ctx.fillText('抽奖', 0, 5)
       ctx.restore()
     },
     [slices, totalSlices],
@@ -282,16 +283,28 @@ export function LuckyWheelCanvas({
         <div
           className="velvet-rim-card"
           style={{
-            padding: '16px 38px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 14,
+            padding: '12px 32px 12px 14px',
             borderRadius: 999,
             fontSize: 24,
             fontWeight: 800,
             borderColor: 'var(--border-subtle)',
           }}
         >
-          <span style={{ color: 'var(--primary)', marginRight: 10 }}>{latestWinner.prize_name}</span>
+          <ParticipantAvatar
+            displayName={latestWinner.display_name}
+            avatarUrl={latestWinner.avatar_url}
+            seed={`${latestWinner.lucky_number}-${latestWinner.display_name}`}
+            size={50}
+            ringColor="var(--accent-gold)"
+            ringWidth={2.5}
+            glow
+          />
+          <span style={{ color: 'var(--primary)' }}>{latestWinner.prize_name}</span>
           <span>{latestWinner.display_name}</span>
-          <span className="mono" style={{ color: 'var(--secondary)', marginLeft: 12, fontSize: 18 }}>
+          <span className="mono" style={{ color: 'var(--secondary)', fontSize: 18 }}>
             {latestWinner.lucky_number}
           </span>
         </div>
@@ -333,11 +346,19 @@ export function LuckyWheelCanvas({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 8,
-                  padding: '8px 16px',
+                  padding: '6px 14px 6px 8px',
                   borderRadius: 999,
                   borderColor: 'var(--border-subtle)',
                 }}
               >
+                <ParticipantAvatar
+                  displayName={winner.display_name}
+                  avatarUrl={winner.avatar_url}
+                  seed={`${winner.lucky_number}-${winner.display_name}`}
+                  size={30}
+                  ringColor="var(--accent-gold)"
+                  ringWidth={2}
+                />
                 <strong style={{ fontSize: 17 }}>{winner.display_name}</strong>
                 <span className="mono" style={{ fontSize: 13, color: 'var(--primary)' }}>
                   {winner.lucky_number}

@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -12,7 +13,16 @@ from app.model.entities import EventSession, Participant
 from app.repository import participant_repo, raffle_repo, session_repo, snapshot_repo
 from app.schema.game_schema import StageGameStateView
 from app.schema.participant_schema import ParticipantMeResponse, ParticipantSelfTicket
-from app.schema.session_schema import CustomBrandingConfig, SessionResponse, SessionUpdateRequest
+from app.schema.session_schema import (
+    CountdownActionType,
+    CountdownState,
+    CountdownUpdatePayload,
+    CustomBrandingConfig,
+    SessionResponse,
+    SessionUpdateRequest,
+    StageControlState,
+    StageControlUpdateRequest,
+)
 from app.service import auth_service, network_service, raffle_service, roster_service
 from app.service.game_engine_service import InMemoryGameEngine
 
@@ -77,6 +87,7 @@ async def get_admin_dashboard_data(
     admin_token: Optional[str],
     online_ids: Set[int],
     game_state: StageGameStateView,
+    stage_control: Optional[StageControlState] = None,
 ) -> Dict[str, Any]:
     """获取导播控制台全景聚合看板数据（强制本机鉴权）"""
     auth_service.verify_host_admin(client_host, admin_token, settings)
@@ -100,9 +111,170 @@ async def get_admin_dashboard_data(
         "prizes": prizes,
         "winners": [raffle_service.to_winner_admin_view(w, t, p) for w, t, p in win_rows],
         "game": game_state,
+        "stage_control": with_fresh_stage_control_clock(stage_control),
         "online_count": len(online_ids),
         "snapshots": snapshot_repo.list_snapshots(settings.snapshot_dir),
     }
+
+
+def with_fresh_stage_control_clock(
+    stage_control: Optional[StageControlState],
+) -> StageControlState:
+    """仅在倒计时模式或倒计时运行中刷新服务端基准时钟，兼顾大屏重连校时与非倒计时态结构稳定"""
+    base = stage_control or StageControlState()
+    cd = base.countdown
+    if base.visual_mode != "countdown" and cd.status != "running":
+        return base
+    now_ms = int(time.time() * 1000)
+    cd_updates: Dict[str, Any] = {"server_now_ms": now_ms}
+    if cd.status == "running" and cd.end_at_ms is not None:
+        cd_updates["remaining_ms"] = max(0, cd.end_at_ms - now_ms)
+    return base.model_copy(update={"countdown": cd.model_copy(update=cd_updates)})
+
+
+def _apply_countdown_update(
+    current: CountdownState,
+    patch: Optional[CountdownUpdatePayload],
+    action: Optional[CountdownActionType],
+) -> CountdownState:
+    """合并倒计时参数并执行服务端状态流转，保证运行中改文案不重置计时且目标时刻不可暂停"""
+    now_ms = int(time.time() * 1000)
+    next_cd = current.model_copy(update={"server_now_ms": now_ms})
+
+    if patch is not None:
+        raw_updates = patch.model_dump(exclude_none=True)
+        for text_field in ("title", "subtitle", "celebration_title", "celebration_subtitle"):
+            if text_field in raw_updates:
+                cleaned = sensitive_filter.sanitize_plain_text(str(raw_updates[text_field]))
+                raw_updates[text_field] = cleaned
+
+        # NOTE: 切换计时模式时，若未紧跟 start 动作，将状态重置回待机以防两种计时基准混淆
+        if "mode" in raw_updates and raw_updates["mode"] != next_cd.mode:
+            raw_updates["status"] = "idle"
+            raw_updates["end_at_ms"] = None
+            target_duration = int(raw_updates.get("duration_sec", next_cd.duration_sec))
+            raw_updates["remaining_ms"] = target_duration * 1000
+        elif "duration_sec" in raw_updates and next_cd.status == "idle":
+            raw_updates["remaining_ms"] = int(raw_updates["duration_sec"]) * 1000
+
+        next_cd = next_cd.model_copy(update=raw_updates)
+
+    if action == "start":
+        if next_cd.mode == "target_time":
+            if next_cd.target_timestamp_ms is None:
+                raise ValueError("目标时刻模式下请先选择有效的目标时间")
+            if next_cd.target_timestamp_ms <= now_ms:
+                next_cd = next_cd.model_copy(
+                    update={
+                        "status": "celebrating",
+                        "remaining_ms": 0,
+                        "end_at_ms": None,
+                        "server_now_ms": now_ms,
+                    }
+                )
+            else:
+                next_cd = next_cd.model_copy(
+                    update={
+                        "status": "running",
+                        "end_at_ms": next_cd.target_timestamp_ms,
+                        "remaining_ms": next_cd.target_timestamp_ms - now_ms,
+                        "server_now_ms": now_ms,
+                    }
+                )
+        else:
+            start_ms = (
+                next_cd.remaining_ms
+                if next_cd.status == "paused" and next_cd.remaining_ms > 0
+                else next_cd.duration_sec * 1000
+            )
+            next_cd = next_cd.model_copy(
+                update={
+                    "status": "running",
+                    "remaining_ms": start_ms,
+                    "end_at_ms": now_ms + start_ms,
+                    "server_now_ms": now_ms,
+                }
+            )
+    elif action == "pause":
+        if next_cd.mode != "duration":
+            raise ValueError("目标时刻倒计时不支持暂停")
+        if next_cd.status == "running" and next_cd.end_at_ms is not None:
+            rem = max(0, next_cd.end_at_ms - now_ms)
+            next_cd = next_cd.model_copy(
+                update={
+                    "status": "paused",
+                    "remaining_ms": rem,
+                    "end_at_ms": None,
+                    "server_now_ms": now_ms,
+                }
+            )
+    elif action == "resume":
+        if next_cd.mode != "duration":
+            raise ValueError("目标时刻倒计时不支持继续操作")
+        if next_cd.status == "paused":
+            if next_cd.remaining_ms <= 0:
+                next_cd = next_cd.model_copy(
+                    update={
+                        "status": "celebrating",
+                        "remaining_ms": 0,
+                        "end_at_ms": None,
+                        "server_now_ms": now_ms,
+                    }
+                )
+            else:
+                next_cd = next_cd.model_copy(
+                    update={
+                        "status": "running",
+                        "end_at_ms": now_ms + next_cd.remaining_ms,
+                        "server_now_ms": now_ms,
+                    }
+                )
+    elif action == "reset":
+        next_cd = next_cd.model_copy(
+            update={
+                "status": "idle",
+                "end_at_ms": None,
+                "remaining_ms": next_cd.duration_sec * 1000,
+                "server_now_ms": now_ms,
+            }
+        )
+    elif action == "celebrate":
+        next_cd = next_cd.model_copy(
+            update={
+                "status": "celebrating",
+                "remaining_ms": 0,
+                "end_at_ms": None,
+                "server_now_ms": now_ms,
+            }
+        )
+
+    return next_cd
+
+
+def update_stage_control(
+    settings: AppSettings,
+    client_host: Optional[str],
+    admin_token: Optional[str],
+    current: StageControlState,
+    payload: StageControlUpdateRequest,
+) -> StageControlState:
+    """校验本机导播权限并合并更新大屏展示、音频遥控与倒计时状态"""
+    auth_service.verify_host_admin(client_host, admin_token, settings)
+
+    updates = payload.model_dump(
+        exclude_none=True,
+        exclude={"dismiss_spotlight", "countdown", "countdown_action"},
+    )
+    # NOTE: 主控台主动开启背景音乐且未显式静音时，同步解除大屏静音，避免首开无声
+    if updates.get("bgm_playing") is True and "master_muted" not in updates and current.master_muted:
+        updates["master_muted"] = False
+
+    updates["countdown"] = _apply_countdown_update(
+        current=current.countdown,
+        patch=payload.countdown,
+        action=payload.countdown_action,
+    )
+    return current.model_copy(update=updates)
 
 
 async def update_session_settings(
@@ -201,6 +373,7 @@ async def get_stage_init_data(
     settings: AppSettings,
     online_ids: Set[int],
     game_engine: InMemoryGameEngine,
+    stage_control: Optional[StageControlState] = None,
 ) -> Dict[str, Any]:
     """构建大屏投影端只读初始化数据（全部标识均已脱敏且不含核销码）"""
     session_obj = await session_repo.get_or_create_active_session(db)
@@ -229,6 +402,7 @@ async def get_stage_init_data(
             for w, t, p in win_rows[:20]
         ],
         "game": game_engine.build_stage_state(),
+        "stage_control": with_fresh_stage_control_clock(stage_control),
     }
 
 

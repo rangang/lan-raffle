@@ -161,11 +161,11 @@ async def test_excel_import_whitelist_activation_and_manual_review(
     assert len(snapshots) >= 2
 
 
-async def test_import_roster_file_rejects_corrupted_xlsx_and_malformed_csv(
+async def test_import_roster_file_rejects_corrupted_xlsx_and_non_xlsx(
     db_session: AsyncSession,
     test_settings: AppSettings,
 ) -> None:
-    """验证上传损坏的 Excel 或含 NUL 字节的畸形 CSV 文件时抛出明确的中文 ValueError"""
+    """验证上传损坏的 Excel 或非 .xlsx 文件时抛出明确的中文 ValueError"""
     with pytest.raises(ValueError, match="无法解析上传的表格文件"):
         await roster_service.import_roster_file(
             db=db_session,
@@ -176,12 +176,53 @@ async def test_import_roster_file_rejects_corrupted_xlsx_and_malformed_csv(
             raw_bytes=b"not-a-valid-xlsx-binary-content",
         )
 
-    with pytest.raises(ValueError, match="无法解析上传的表格文件"):
+    with pytest.raises(ValueError, match="仅支持导入 Excel"):
         await roster_service.import_roster_file(
             db=db_session,
             settings=test_settings,
             client_host="127.0.0.1",
             admin_token=test_settings.host_admin_token,
-            filename="malformed.csv",
-            raw_bytes=b"name,group,code\nAlice\x00,Dev,EMP01\n",
+            filename="roster.csv",
+            raw_bytes=b"name,group,code\nAlice,Dev,EMP01\n",
         )
+
+
+async def test_export_roster_template_xlsx_roundtrip(
+    db_session: AsyncSession,
+    test_settings: AppSettings,
+) -> None:
+    """验证导出 Excel 名单模板的鉴权、结构完整性，且导出的模板可直接回传导入"""
+    with pytest.raises(PermissionError, match="loopback"):
+        await roster_service.export_roster_template(
+            settings=test_settings,
+            client_host="192.168.1.99",
+            admin_token=test_settings.host_admin_token,
+        )
+
+    xlsx_bytes, xlsx_name = await roster_service.export_roster_template(
+        settings=test_settings,
+        client_host="127.0.0.1",
+        admin_token=test_settings.host_admin_token,
+    )
+    assert xlsx_name == "roster_import_template.xlsx"
+
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes), data_only=True)
+    try:
+        assert wb.sheetnames == ["名单模板", "填写说明"]
+        tpl_sheet = wb["名单模板"]
+        rows = list(tpl_sheet.iter_rows(values_only=True))
+        assert rows[0] == ("姓名", "分组", "标识码")
+        assert len(rows) >= 3
+        assert tpl_sheet.cell(row=2, column=3).number_format == "@"
+    finally:
+        wb.close()
+
+    imported_xlsx = await roster_service.import_roster_file(
+        db=db_session,
+        settings=test_settings,
+        client_host="127.0.0.1",
+        admin_token=test_settings.host_admin_token,
+        filename=xlsx_name,
+        raw_bytes=xlsx_bytes,
+    )
+    assert imported_xlsx == len(roster_service.ROSTER_TEMPLATE_SAMPLE_ROWS)

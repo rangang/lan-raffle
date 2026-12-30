@@ -89,6 +89,7 @@ async def save_snapshot(db: AsyncSession, snapshot_dir: Path, reason: str) -> Pa
                 "source": p.source,
                 "review_status": p.review_status,
                 "session_token": p.session_token,
+                "avatar_url": p.avatar_url,
                 "weight_bonus": p.weight_bonus,
                 "created_at": _format_optional_dt(p.created_at),
             }
@@ -192,7 +193,9 @@ async def restore_from_snapshot(db: AsyncSession, snapshot_file: Path) -> None:
         await db.flush()
 
         for participant_data in payload["participants"]:
-            db.add(Participant(**_with_parsed_timestamps(participant_data)))
+            parsed_participant = _with_parsed_timestamps(participant_data)
+            parsed_participant.setdefault("avatar_url", None)
+            db.add(Participant(**parsed_participant))
         for prize_data in payload["prizes"]:
             parsed_prize = dict(prize_data)
             parsed_prize.setdefault("image_url", None)

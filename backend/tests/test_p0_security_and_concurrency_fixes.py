@@ -1,9 +1,11 @@
 import asyncio
+import io
 from pathlib import Path
 import time
 from typing import List
 
 from fastapi.testclient import TestClient
+import openpyxl
 from pydantic import ValidationError
 import pytest
 from sqlalchemy import delete, select
@@ -450,7 +452,7 @@ def test_ws_rate_limit_rejected_user_single_conn_and_reapply_tickets(tmp_path: P
                 pass
         assert exc_info.value.code == 4403
 
-        # 2. 切回自由入池模式，导入 CSV 名单后应同步刷新 game_engine 缓存
+        # 2. 切回自由入池模式，导入 Excel 名单后应同步刷新 game_engine 缓存
         admin.put(
             "/api/v1/admin/session",
             json={
@@ -461,9 +463,22 @@ def test_ws_rate_limit_rejected_user_single_conn_and_reapply_tickets(tmp_path: P
                 "allow_join": True,
             },
         )
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        assert ws is not None
+        ws.append(["姓名", "分组", "工号"])
+        ws.append(["导入员工", "研发部", "E1001"])
+        xlsx_buf = io.BytesIO()
+        wb.save(xlsx_buf)
         imp = admin.post(
             "/api/v1/admin/roster/import-excel",
-            files={"file": ("roster.csv", "姓名,分组,工号\n导入员工,研发部,E1001\n".encode("utf-8"), "text/csv")},
+            files={
+                "file": (
+                    "roster.xlsx",
+                    xlsx_buf.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
         )
         assert imp.status_code == 200
         assert imp.json()["imported_count"] == 1

@@ -61,3 +61,10 @@ async def ensure_sqlite_schema_migrations(engine: AsyncEngine) -> None:
             await conn.execute(
                 text("ALTER TABLE prize_tiers ADD COLUMN image_url VARCHAR(255)")
             )
+
+        participant_cols_res = await conn.execute(text("PRAGMA table_info(participants)"))
+        participant_cols = {row[1] for row in participant_cols_res.fetchall()}
+        if "avatar_url" not in participant_cols:
+            await conn.execute(
+                text("ALTER TABLE participants ADD COLUMN avatar_url VARCHAR(255)")
+            )

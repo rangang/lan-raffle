@@ -2,7 +2,72 @@ export type ScenePreset = 'annual_party' | 'campus_event' | 'store_promo'
 export type JoinMode = 'open' | 'whitelist_or_apply' | 'manual_review'
 export type CampType = 'red' | 'blue'
 export type ReviewStatus = 'pre_imported' | 'pending' | 'approved' | 'rejected'
-export type VisualTheme = 'sphere_3d' | 'lucky_wheel'
+export type VisualTheme =
+  | 'sphere_3d'
+  | 'helix_3d'
+  | 'grid_3d'
+  | 'slot_machine'
+  | 'marquee_grid'
+  | 'lucky_wheel'
+export type StageVisualMode = 'auto' | VisualTheme | 'countdown'
+
+export type CountdownMode = 'target_time' | 'duration'
+export type CountdownStatus = 'idle' | 'running' | 'paused' | 'celebrating'
+export type CountdownAction = 'start' | 'pause' | 'resume' | 'reset' | 'celebrate'
+
+export interface CountdownState {
+  mode: CountdownMode
+  status: CountdownStatus
+  title: string
+  subtitle: string
+  celebration_title: string
+  celebration_subtitle: string
+  duration_sec: number
+  remaining_ms: number
+  target_timestamp_ms?: number | null
+  end_at_ms?: number | null
+  server_now_ms: number
+}
+
+export interface CountdownUpdatePayload {
+  mode?: CountdownMode
+  title?: string
+  subtitle?: string
+  celebration_title?: string
+  celebration_subtitle?: string
+  duration_sec?: number
+  target_timestamp_ms?: number | null
+}
+
+export interface StageControlState {
+  visual_mode: StageVisualMode
+  show_qr: boolean
+  show_prize_badge: boolean
+  show_participant_count: boolean
+  show_draw_button: boolean
+  bgm_playing: boolean
+  master_muted: boolean
+  bgm_volume: number
+  fanfare_volume: number
+  sfx_volume: number
+  countdown: CountdownState
+}
+
+export interface StageControlUpdatePayload {
+  visual_mode?: StageVisualMode
+  show_qr?: boolean
+  show_prize_badge?: boolean
+  show_participant_count?: boolean
+  show_draw_button?: boolean
+  bgm_playing?: boolean
+  master_muted?: boolean
+  bgm_volume?: number
+  fanfare_volume?: number
+  sfx_volume?: number
+  dismiss_spotlight?: boolean
+  countdown?: CountdownUpdatePayload
+  countdown_action?: CountdownAction
+}
 export type ActiveGameType =
   | 'idle'
   | 'survivor_quiz'
@@ -63,6 +128,7 @@ export interface ParticipantPublic {
   masked_identifier: string
   camp: CampType
   review_status: ReviewStatus
+  avatar_url?: string | null
   weight_bonus: number
   is_online: boolean
 }
@@ -115,6 +181,7 @@ export interface WinnerPublic {
   display_name: string
   group_name: string
   masked_identifier: string
+  avatar_url?: string | null
   status: string
 }
 
@@ -205,6 +272,7 @@ export interface AdminDashboardPayload {
   prizes: PrizeTierItem[]
   winners: WinnerAdmin[]
   game: StageGameState
+  stage_control?: StageControlState
   online_count: number
   snapshots: string[]
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-stage-on-secondary-monitor"
+description = "Enables the open_stage_on_secondary_monitor command without any pre-configured scope."
+commands.allow = ["open_stage_on_secondary_monitor"]
+
+[[permission]]
+identifier = "deny-open-stage-on-secondary-monitor"
+description = "Denies the open_stage_on_secondary_monitor command without any pre-configured scope."
+commands.deny = ["open_stage_on_secondary_monitor"]

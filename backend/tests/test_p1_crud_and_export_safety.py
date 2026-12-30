@@ -142,6 +142,88 @@ def test_prize_patch_and_delete_crud_with_broadcasts(tmp_path: Path) -> None:
         # 不存在的奖项返回 404
         assert client.patch("/api/v1/admin/prizes/99999", json={"name": "不存在"}).status_code == 404
         assert client.delete("/api/v1/admin/prizes/99999").status_code == 404
+        assert client.post("/api/v1/admin/prizes/99999/reset").status_code == 404
+
+
+def test_reset_single_prize_and_all_raffle_wins(tmp_path: Path) -> None:
+    """验证清空释放单个奖项与一键清空本场全部中奖记录、广播同步、可删可重抽及快照留存"""
+    settings = _build_settings(tmp_path, "prize_reset.db")
+    app = create_app(settings)
+
+    with TestClient(app) as client:
+        _bootstrap_admin(client)
+
+        # 准备 2 个奖项与 4 名嘉宾
+        p1 = client.post(
+            "/api/v1/admin/prizes",
+            json={"name": "一等奖", "reward_desc": "手表", "total_quota": 2, "batch_size": 2},
+        ).json()
+        p2 = client.post(
+            "/api/v1/admin/prizes",
+            json={"name": "二等奖", "reward_desc": "音箱", "total_quota": 2, "batch_size": 2},
+        ).json()
+        for idx in range(4):
+            assert (
+                client.post(
+                    "/api/v1/admin/roster/add",
+                    json={"display_name": f"观众{idx}", "identifier": f"RST-{idx:03d}"},
+                ).status_code
+                == 200
+            )
+
+        # 两个奖项各抽 2 人（全部抽满）
+        assert (
+            client.post("/api/v1/admin/raffle/draw", json={"prize_tier_id": p1["id"], "count": 2}).status_code
+            == 200
+        )
+        assert (
+            client.post("/api/v1/admin/raffle/draw", json={"prize_tier_id": p2["id"], "count": 2}).status_code
+            == 200
+        )
+
+        # 1. 清空释放 p1：仅释放 p1，不影响 p2，且大屏收到 dismiss_spotlight
+        with (
+            client.websocket_connect("/ws/stage") as stage_ws,
+            client.websocket_connect("/ws/admin") as admin_ws,
+        ):
+            reset_p1 = client.post(f"/api/v1/admin/prizes/{p1['id']}/reset")
+            assert reset_p1.status_code == 200
+            assert reset_p1.json() == {"reset": True, "prize_id": p1["id"], "cleared_count": 2}
+            stage_msg = stage_ws.receive_json()
+            assert stage_msg == {"type": "session_updated", "dismiss_spotlight": True}
+            assert admin_ws.receive_json() == {"type": "session_updated"}
+
+        dashboard = client.get("/api/v1/admin/dashboard").json()
+        prizes_map = {item["id"]: item for item in dashboard["prizes"]}
+        assert prizes_map[p1["id"]]["drawn_count"] == 0
+        assert prizes_map[p2["id"]]["drawn_count"] == 2
+        assert len(dashboard["winners"]) == 2
+        assert any("before_reset_prize_" in s for s in dashboard["snapshots"])
+
+        # p1 释放后可重新抽中 2 人
+        redraw_p1 = client.post(
+            "/api/v1/admin/raffle/draw",
+            json={"prize_tier_id": p1["id"], "count": 2},
+        )
+        assert redraw_p1.status_code == 200
+        assert len(redraw_p1.json()) == 2
+
+        # 2. 一键清空本场全部中奖记录，释放所有奖项并保留名单与奖项配置
+        reset_all = client.post("/api/v1/admin/raffle/reset")
+        assert reset_all.status_code == 200
+        assert reset_all.json() == {"reset": True, "cleared_count": 4}
+
+        dashboard_after = client.get("/api/v1/admin/dashboard").json()
+        assert len(dashboard_after["winners"]) == 0
+        assert len(dashboard_after["roster"]) == 4
+        assert len(dashboard_after["prizes"]) == 2
+        assert all(item["drawn_count"] == 0 for item in dashboard_after["prizes"])
+        assert any("before_reset_raffle" in s for s in dashboard_after["snapshots"])
+
+        # 清空释放后，之前已抽过奖的 p1 现在可以直接删除
+        del_p1 = client.delete(f"/api/v1/admin/prizes/{p1['id']}")
+        assert del_p1.status_code == 200
+        assert del_p1.json() == {"deleted": True, "prize_id": p1["id"]}
 
 
 def test_roster_manual_add_edit_delete_and_ws_kick(tmp_path: Path) -> None:

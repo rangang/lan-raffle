@@ -194,10 +194,10 @@ export function MobileGamePad({
                 border: '1px solid var(--outline-variant)',
                 fontSize: 13,
                 color: 'var(--on-surface-variant)',
-                lineHeight: 1.55,
+                textAlign: 'center',
               }}
             >
-              您已成功加入大屏抽奖池。主持人开启「一站到底」「红蓝大拔河」或「天降福袋雨」时，此区域将自动切换为专属互动手柄。
+              已入池，等待互动开启
             </div>
           </div>
         )}
@@ -221,7 +221,7 @@ export function MobileGamePad({
             </div>
             {syncFrame.p !== 'answering' ? (
               <p style={{ color: 'var(--on-surface-variant)', fontSize: 13, padding: '18px 0' }}>
-                请留意大屏题目，等待下一题抢答开启...
+                等待下一题...
               </p>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -305,14 +305,14 @@ export function MobileGamePad({
                 cursor: 'pointer',
               }}
             >
-              <div className="mono" style={{ fontSize: 11, letterSpacing: 2, color: 'var(--primary)' }}>
-                {camp === 'red' ? 'CRIMSON TEAM' : 'AZURE TEAM'} · TAP OR SWIPE
+              <div style={{ fontSize: 12, letterSpacing: 1, color: 'var(--primary)' }}>
+                {camp === 'red' ? '红方阵营' : '蓝方阵营'}
               </div>
               <div className="mono" style={{ fontSize: 44, fontWeight: 800, margin: '6px 0' }}>
                 {localCombo}
               </div>
               <div style={{ fontSize: 13, color: 'var(--on-surface-variant)' }}>
-                {syncFrame.p === 'running' ? '狂点或左右滑屏蓄力（200ms 削峰上报）' : '等待主持人吹哨开赛'}
+                {syncFrame.p === 'running' ? '点击或左右滑屏蓄力' : '等待开赛'}
               </div>
             </button>
           </div>
@@ -431,16 +431,14 @@ export function MobileGamePad({
                 cursor: syncFrame.p === 'running' ? 'pointer' : 'not-allowed',
               }}
             >
-              <div className="mono" style={{ fontSize: 11, letterSpacing: 2, color: 'var(--primary)' }}>
-                SWIPE UP OR TAP · CASH RUSH
+              <div style={{ fontSize: 12, letterSpacing: 1, color: 'var(--primary)' }}>
+                向上滑屏或点击
               </div>
               <div className="mono tnum" style={{ fontSize: 44, fontWeight: 800, margin: '6px 0' }}>
                 {localCashCount}
               </div>
               <div style={{ fontSize: 13, color: 'var(--on-surface-variant)' }}>
-                {syncFrame.p === 'running'
-                  ? '单指向上疾滑或连续点击数钞（200ms 削峰上报）'
-                  : '等待主持人发令开数'}
+                {syncFrame.p === 'running' ? '快速滑钞冲榜' : '等待开赛'}
               </div>
             </button>
           </div>
@@ -465,7 +463,7 @@ export function MobileGamePad({
             </div>
             {syncFrame.p !== 'voting' ? (
               <p style={{ color: 'var(--on-surface-variant)', fontSize: 13, padding: '18px 0' }}>
-                请留意大屏题目与统计结果，等待下一轮多数派投票开启...
+                等待下一轮投票...
               </p>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -518,7 +516,7 @@ export function MobileGamePad({
             </div>
             {syncFrame.p !== 'guessing' ? (
               <p style={{ color: 'var(--on-surface-variant)', fontSize: 13, padding: '18px 0' }}>
-                请注视大屏高清揭晓，等待下一张神秘拼图开启...
+                等待下一题...
               </p>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>

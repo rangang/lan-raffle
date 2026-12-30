@@ -3,19 +3,17 @@ import QRCode from 'qrcode'
 
 interface QrJoinOverlayProps {
   joinUrl: string
-  participantCount: number
   visible: boolean
   guideText?: string
 }
 
 /**
- * 本地纯离线生成入场二维码，采用 Stitch 变体 B 绛红丝绒微光卡片并附带无外网 Wi-Fi 保持连接引导
- * @param props 入池地址、当前人数、显隐开关与自定义引导文案
- * @returns 大屏右下角可折叠扫码引导浮层
+ * 本地纯离线生成入场二维码，大屏仅做纯净展示，显隐由主控台统一遥控
+ * @param props 入池地址、显隐开关与自定义引导文案
+ * @returns 大屏右下角精简扫码卡片
  */
-export function QrJoinOverlay({ joinUrl, participantCount, visible, guideText }: QrJoinOverlayProps) {
+export function QrJoinOverlay({ joinUrl, visible, guideText }: QrJoinOverlayProps) {
   const [qrDataUrl, setQrDataUrl] = useState<string>('')
-  const [collapsed, setCollapsed] = useState<boolean>(false)
 
   useEffect(() => {
     let active = true
@@ -39,28 +37,9 @@ export function QrJoinOverlay({ joinUrl, participantCount, visible, guideText }:
     }
   }, [joinUrl])
 
-  if (!visible) return null
+  if (!visible || !qrDataUrl) return null
 
-  if (collapsed) {
-    return (
-      <button
-        type="button"
-        onClick={() => setCollapsed(false)}
-        className="velvet-rim-card btn"
-        style={{
-          position: 'fixed',
-          right: 28,
-          bottom: 24,
-          zIndex: 30,
-          borderRadius: 999,
-          padding: '8px 16px',
-          color: 'var(--primary)',
-        }}
-      >
-        展开扫码入池 ({participantCount} 人)
-      </button>
-    )
-  }
+  const trimmedGuide = guideText?.trim()
 
   return (
     <aside
@@ -69,82 +48,51 @@ export function QrJoinOverlay({ joinUrl, participantCount, visible, guideText }:
         position: 'fixed',
         right: 28,
         bottom: 24,
-        width: 216,
+        width: 196,
         borderRadius: 18,
-        padding: 14,
+        padding: 12,
         textAlign: 'center',
         zIndex: 30,
       }}
     >
       <div
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
+          fontSize: 13,
+          fontWeight: 700,
+          color: 'var(--primary)',
           marginBottom: 8,
+          letterSpacing: 1,
         }}
       >
-        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--primary)' }}>
-          扫码加入奖池
-        </span>
-        <button
-          type="button"
-          onClick={() => setCollapsed(true)}
-          className="btn-ghost"
+        扫码加入奖池
+      </div>
+
+      <img
+        src={qrDataUrl}
+        alt="局域网扫码入池二维码"
+        style={{
+          width: 156,
+          height: 156,
+          borderRadius: 12,
+          background: '#faf3f0',
+          padding: 6,
+          display: 'block',
+          margin: '0 auto',
+        }}
+      />
+
+      {trimmedGuide && (
+        <div
           style={{
-            border: 'none',
-            borderRadius: 6,
-            padding: '2px 6px',
+            marginTop: 8,
             fontSize: 11,
-            color: 'var(--on-surface-variant)',
+            lineHeight: 1.4,
+            color: 'var(--secondary)',
           }}
         >
-          收起
-        </button>
-      </div>
-
-      {qrDataUrl && (
-        <img
-          src={qrDataUrl}
-          alt="局域网扫码入池二维码"
-          style={{
-            width: 156,
-            height: 156,
-            borderRadius: 12,
-            background: '#faf3f0',
-            padding: 6,
-            display: 'block',
-            margin: '0 auto',
-          }}
-        />
+          {trimmedGuide}
+        </div>
       )}
-
-      <div
-        className="mono"
-        style={{
-          fontSize: 10,
-          color: 'var(--on-surface-variant)',
-          marginTop: 8,
-          wordBreak: 'break-all',
-        }}
-      >
-        {joinUrl}
-      </div>
-
-      <div
-        style={{
-          marginTop: 8,
-          padding: '6px 8px',
-          background: 'rgba(245, 208, 169, 0.1)',
-          border: '1px solid rgba(245, 208, 169, 0.25)',
-          borderRadius: 8,
-          fontSize: 11,
-          lineHeight: 1.45,
-          color: 'var(--secondary)',
-        }}
-      >
-        {guideText?.trim() || '连入无外网 Wi-Fi 提示无法上网时，请选择【保持连接】'}
-      </div>
     </aside>
   )
 }

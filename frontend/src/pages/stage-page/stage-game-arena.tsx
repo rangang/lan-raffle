@@ -41,9 +41,6 @@ export function StageGameArena({ game }: StageGameArenaProps) {
           }}
         >
           <div>
-            <div className="mono" style={{ fontSize: 12, letterSpacing: 3, color: 'var(--primary)', marginBottom: 4 }}>
-              SURVIVOR QUIZ · AUTHORITY TIMER
-            </div>
             <h2 className="champagne-text" style={{ fontSize: 34, fontWeight: 800 }}>
               一站到底 · 千人极限淘汰赛
             </h2>
@@ -138,9 +135,6 @@ export function StageGameArena({ game }: StageGameArenaProps) {
     return (
       <div style={{ maxWidth: 1100, margin: '28px auto', padding: '0 32px' }}>
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <div className="mono" style={{ fontSize: 12, letterSpacing: 3, color: 'var(--primary)', marginBottom: 4 }}>
-            TEAM BATTLE · WINNER GETS 2X RAFFLE WEIGHT
-          </div>
           <h2 className="champagne-text" style={{ fontSize: 34, fontWeight: 800 }}>
             红蓝阵营大拔河 · 获胜阵营抽奖权重翻倍
           </h2>
@@ -214,7 +208,7 @@ export function StageGameArena({ game }: StageGameArenaProps) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
           <div className="velvet-surface" style={{ padding: '20px 24px', borderRadius: 18 }}>
             <h3 style={{ color: 'var(--team-red)', marginBottom: 14, fontSize: 16 }}>
-              红方出力猛将榜 TOP 5
+              红方前 5 名
             </h3>
             {game.red_top5.map((item, index) => (
               <div
@@ -241,7 +235,7 @@ export function StageGameArena({ game }: StageGameArenaProps) {
 
           <div className="velvet-surface" style={{ padding: '20px 24px', borderRadius: 18 }}>
             <h3 style={{ color: 'var(--team-blue)', marginBottom: 14, fontSize: 16 }}>
-              蓝方出力猛将榜 TOP 5
+              蓝方前 5 名
             </h3>
             {game.blue_top5.map((item, index) => (
               <div
@@ -274,9 +268,6 @@ export function StageGameArena({ game }: StageGameArenaProps) {
     <div style={{ maxWidth: 1080, margin: '28px auto', padding: '0 32px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
         <div>
-          <div className="mono" style={{ fontSize: 12, letterSpacing: 3, color: 'var(--primary)', marginBottom: 4 }}>
-            STARLIGHT BARRAGE &amp; LUCKY BAG RAIN
-          </div>
           <h2 className="champagne-text" style={{ fontSize: 34, fontWeight: 800 }}>
             星光弹幕墙 &amp; 天降福袋雨
           </h2>
@@ -297,8 +288,8 @@ export function StageGameArena({ game }: StageGameArenaProps) {
             borderColor: 'rgba(243, 198, 182, 0.65)',
           }}
         >
-          <div className="mono" style={{ color: 'var(--primary)', fontSize: 12, letterSpacing: 3 }}>
-            FROZEN BARRAGE LUCKY WINNER
+          <div style={{ color: 'var(--primary)', fontSize: 13, letterSpacing: 2, fontWeight: 700 }}>
+            本轮定格锦鲤
           </div>
           <div className="champagne-text" style={{ fontSize: 38, fontWeight: 800, margin: '8px 0' }}>
             {game.frozen_winner.display_name}

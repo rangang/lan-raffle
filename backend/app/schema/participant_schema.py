@@ -14,6 +14,15 @@ class ParticipantApplyRequest(BaseModel):
     group_name: str = Field(default="默认分组", max_length=32)
     identifier_code: str = Field(default="", max_length=32)
     entry_pin: Optional[str] = Field(default=None, max_length=8)
+    avatar_url: Optional[str] = Field(default=None, max_length=255)
+
+
+class ParticipantSelfUpdateRequest(BaseModel):
+    """手机端已入池观众自助修改姓名、分组与头像请求"""
+
+    display_name: Optional[str] = Field(default=None, min_length=1, max_length=32)
+    group_name: Optional[str] = Field(default=None, max_length=32)
+    avatar_url: Optional[str] = Field(default=None, max_length=255)
 
 
 class RosterReviewRequest(BaseModel):
@@ -52,6 +61,7 @@ class ParticipantPublicView(BaseModel):
     masked_identifier: str
     camp: CampType
     review_status: ReviewStatusType
+    avatar_url: Optional[str] = None
     weight_bonus: float
     is_online: bool = False
 

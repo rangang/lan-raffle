@@ -47,6 +47,7 @@ class Participant(Base):
     source: Mapped[str] = mapped_column(String(24), default="applied")
     review_status: Mapped[str] = mapped_column(String(24), default="approved", index=True)
     session_token: Mapped[Optional[str]] = mapped_column(String(96), unique=True, nullable=True, index=True)
+    avatar_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     weight_bonus: Mapped[float] = mapped_column(Float, default=1.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 

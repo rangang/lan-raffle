@@ -37,7 +37,7 @@ function LiveAntiFakeClock() {
       }}
     >
       <span className="live-dot" style={{ width: 6, height: 6 }} />
-      <span>{clockText || '校验中'} · 动态防伪校验中</span>
+      <span>{clockText || '校验中'}</span>
     </div>
   )
 }
@@ -81,13 +81,13 @@ export function WinTicketModal({ tickets }: WinTicketModalProps) {
               恭喜中奖 · 现场凭证
             </span>
             <span
-              className="mono"
               style={{
                 fontSize: 11,
+                fontWeight: 600,
                 color: ticket.status === 'redeemed' ? 'var(--success)' : 'var(--secondary)',
               }}
             >
-              {ticket.status === 'redeemed' ? 'REDEEMED' : 'VALID'}
+              {ticket.status === 'redeemed' ? '已核销' : '待核销'}
             </span>
           </div>
 
@@ -96,9 +96,6 @@ export function WinTicketModal({ tickets }: WinTicketModalProps) {
               {ticket.prize_name}
               {ticket.reward_desc ? ` · ${ticket.reward_desc}` : ''}
             </h2>
-            <p style={{ fontSize: 12, color: 'var(--on-surface-variant)', marginTop: 4 }}>
-              请前往核销台出示下方动态核销码领奖
-            </p>
           </div>
 
           <div
@@ -110,7 +107,7 @@ export function WinTicketModal({ tickets }: WinTicketModalProps) {
               textAlign: 'center',
             }}
           >
-            <div style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>6 位防伪核销码</div>
+            <div style={{ fontSize: 11, color: 'var(--on-surface-variant)' }}>领奖核销码</div>
             <div
               className="mono"
               style={{
@@ -138,7 +135,7 @@ export function WinTicketModal({ tickets }: WinTicketModalProps) {
             }}
           >
             <span>
-              {ticket.status === 'redeemed' ? '已完成领奖核销' : '动态防伪凭证 · 截图无效'}
+              {ticket.status === 'redeemed' ? '已完成核销' : '动态凭证 · 截图无效'}
             </span>
             <ShieldCheckIcon size={16} />
           </div>
