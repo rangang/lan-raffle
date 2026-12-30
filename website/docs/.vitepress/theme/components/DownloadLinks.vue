@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   DEFAULT_VERSION,
   GITHUB_RELEASES_URL,
@@ -10,8 +10,52 @@ import {
 
 type DetectedPlatform = 'macArm64' | 'macX64' | 'winX64' | 'other'
 
+interface PlatformItem {
+  key: 'macArm64' | 'macX64' | 'winX64'
+  os: 'mac' | 'win'
+  title: string
+  arch: string
+  desc: string
+  fileName: string
+  sizeText: string
+  downloadUrl: string
+}
+
 const bundle = ref<DownloadAssetsBundle>(buildDefaultDownloadBundle(DEFAULT_VERSION))
 const detectedPlatform = ref<DetectedPlatform>('other')
+
+const platformList = computed<PlatformItem[]>(() => [
+  {
+    key: 'macArm64',
+    os: 'mac',
+    title: 'macOS（Apple 芯片）',
+    arch: 'M1 – M4',
+    desc: '适用于 2020 年以后新款 Mac，拖入应用程序即用',
+    fileName: bundle.value.platforms.macArm64.fileName,
+    sizeText: bundle.value.platforms.macArm64.sizeText,
+    downloadUrl: bundle.value.platforms.macArm64.acceleratedUrl,
+  },
+  {
+    key: 'macX64',
+    os: 'mac',
+    title: 'macOS（Intel 芯片）',
+    arch: 'x64',
+    desc: '适用于早期 Intel 芯片 MacBook / iMac',
+    fileName: bundle.value.platforms.macX64.fileName,
+    sizeText: bundle.value.platforms.macX64.sizeText,
+    downloadUrl: bundle.value.platforms.macX64.acceleratedUrl,
+  },
+  {
+    key: 'winX64',
+    os: 'win',
+    title: 'Windows 10 / 11',
+    arch: '64 位',
+    desc: '适用于主流 Windows 电脑，双击向导一键安装',
+    fileName: bundle.value.platforms.winX64.fileName,
+    sizeText: bundle.value.platforms.winX64.sizeText,
+    downloadUrl: bundle.value.platforms.winX64.acceleratedUrl,
+  },
+])
 
 onMounted(async () => {
   // 仅在浏览器端检测访客操作系统，避免影响 VitePress SSR
@@ -20,7 +64,7 @@ onMounted(async () => {
   if (ua.includes('win')) {
     detectedPlatform.value = 'winX64'
   } else if (ua.includes('mac') && !isIos) {
-    // 默认推荐 Apple Silicon（现代 Mac 主流），Intel 卡片紧邻其旁方便选择
+    // 默认推荐 Apple Silicon（现代 Mac 主流），Intel 卡片紧邻其下方便选择
     detectedPlatform.value = 'macArm64'
   }
 
@@ -32,8 +76,8 @@ onMounted(async () => {
   <div class="gala-dl-wrap">
     <div class="gala-dl-topbar">
       <div class="gala-dl-meta">
-        <span class="gala-ver-badge">最新版本：v{{ bundle.version }}</span>
-        <span class="gala-cdn-badge">支持国内高速直连下载</span>
+        <span class="gala-ver-badge">最新版本 v{{ bundle.version }}</span>
+        <span class="gala-cdn-badge">国内高速直连</span>
       </div>
       <a
         :href="GITHUB_RELEASES_URL"
@@ -41,121 +85,64 @@ onMounted(async () => {
         rel="noopener noreferrer"
         class="gala-releases-all"
       >
-        查看全部历史版本 ↗
+        历史版本 ↗
       </a>
     </div>
 
-    <div class="gala-dl-grid">
-      <!-- macOS Apple Silicon -->
-      <div class="gala-dl-card" :class="{ recommended: detectedPlatform === 'macArm64' }">
-        <div class="dl-card-head">
-          <div class="dl-title-row">
-            <h3>苹果 Mac（M 系列芯片）</h3>
-            <span class="dl-arch">M1 / M2 / M3 / M4</span>
-            <span v-if="detectedPlatform === 'macArm64'" class="dl-rec">当前电脑推荐</span>
+    <div class="gala-dl-list">
+      <div
+        v-for="item in platformList"
+        :key="item.key"
+        class="gala-dl-row"
+        :class="{ recommended: detectedPlatform === item.key }"
+      >
+        <div class="dl-row-main">
+          <div class="dl-os-icon" aria-hidden="true">
+            <!-- macOS 图标 -->
+            <svg v-if="item.os === 'mac'" viewBox="0 0 24 24" fill="currentColor">
+              <path
+                d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.67-.81 1.12-1.94 1-3.08-.96.04-2.13.64-2.82 1.45-.61.7-.114 1.85-.99 2.97 1.07.08 2.15-.53 2.81-1.34z"
+              />
+            </svg>
+            <!-- Windows 图标 -->
+            <svg v-else viewBox="0 0 24 24" fill="currentColor">
+              <path
+                d="M3 5.55 10.35 4.5v7.1H3V5.55zm0 12.9 7.35 1.05v-7.05H3v6zm8.25 1.18L21 21v-8.55h-9.75v7.18zm0-15.26v7.23H21V3l-9.75 1.37z"
+              />
+            </svg>
           </div>
-          <p>适用于 2020 年以后新款 MacBook / iMac，拖入应用程序即可使用</p>
-        </div>
 
-        <div class="dl-file-box">
-          <code>{{ bundle.platforms.macArm64.fileName }}</code>
-          <span v-if="bundle.platforms.macArm64.sizeText" class="dl-size">
-            {{ bundle.platforms.macArm64.sizeText }}
-          </span>
-        </div>
-
-        <div class="dl-actions">
-          <a
-            :href="bundle.platforms.macArm64.acceleratedUrl"
-            class="dl-btn dl-btn-primary"
-            rel="noopener noreferrer"
-          >
-            ⚡ 国内高速下载
-          </a>
-          <a
-            :href="bundle.platforms.macArm64.githubUrl"
-            class="dl-btn dl-btn-secondary"
-            rel="noopener noreferrer"
-          >
-            备用通道
-          </a>
-        </div>
-      </div>
-
-      <!-- macOS Intel -->
-      <div class="gala-dl-card">
-        <div class="dl-card-head">
-          <div class="dl-title-row">
-            <h3>苹果 Mac（Intel 芯片）</h3>
-            <span class="dl-arch">经典款 Mac</span>
+          <div class="dl-row-info">
+            <div class="dl-title-row">
+              <h3>{{ item.title }}</h3>
+              <span class="dl-arch">{{ item.arch }}</span>
+              <span v-if="detectedPlatform === item.key" class="dl-rec">当前推荐</span>
+            </div>
+            <p class="dl-desc">{{ item.desc }}</p>
+            <div class="dl-file-meta">
+              <code>{{ item.fileName }}</code>
+              <span v-if="item.sizeText" class="dl-size">{{ item.sizeText }}</span>
+            </div>
           </div>
-          <p>适用于较早期 Intel 芯片的 MacBook / iMac，同样双击开箱即用</p>
         </div>
 
-        <div class="dl-file-box">
-          <code>{{ bundle.platforms.macX64.fileName }}</code>
-          <span v-if="bundle.platforms.macX64.sizeText" class="dl-size">
-            {{ bundle.platforms.macX64.sizeText }}
-          </span>
-        </div>
-
-        <div class="dl-actions">
+        <div class="dl-row-action">
           <a
-            :href="bundle.platforms.macX64.acceleratedUrl"
-            class="dl-btn dl-btn-primary"
+            :href="item.downloadUrl"
+            class="dl-btn-primary"
             rel="noopener noreferrer"
           >
-            ⚡ 国内高速下载
-          </a>
-          <a
-            :href="bundle.platforms.macX64.githubUrl"
-            class="dl-btn dl-btn-secondary"
-            rel="noopener noreferrer"
-          >
-            备用通道
-          </a>
-        </div>
-      </div>
-
-      <!-- Windows x64 -->
-      <div class="gala-dl-card" :class="{ recommended: detectedPlatform === 'winX64' }">
-        <div class="dl-card-head">
-          <div class="dl-title-row">
-            <h3>Windows 10 / 11</h3>
-            <span class="dl-arch">64 位通用</span>
-            <span v-if="detectedPlatform === 'winX64'" class="dl-rec">当前电脑推荐</span>
-          </div>
-          <p>适用于主流 Windows 笔记本与台式机，双击向导一键完成安装</p>
-        </div>
-
-        <div class="dl-file-box">
-          <code>{{ bundle.platforms.winX64.fileName }}</code>
-          <span v-if="bundle.platforms.winX64.sizeText" class="dl-size">
-            {{ bundle.platforms.winX64.sizeText }}
-          </span>
-        </div>
-
-        <div class="dl-actions">
-          <a
-            :href="bundle.platforms.winX64.acceleratedUrl"
-            class="dl-btn dl-btn-primary"
-            rel="noopener noreferrer"
-          >
-            ⚡ 国内高速下载
-          </a>
-          <a
-            :href="bundle.platforms.winX64.githubUrl"
-            class="dl-btn dl-btn-secondary"
-            rel="noopener noreferrer"
-          >
-            备用通道
+            <svg class="dl-btn-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10 3.5v9.5m0 0-3.5-3.5M10 13l3.5-3.5M4 16.5h12" />
+            </svg>
+            <span>立即下载</span>
           </a>
         </div>
       </div>
     </div>
 
     <p class="gala-dl-note">
-      提示：安装完成后可完全断网使用；日常联网时软件会在后台温和提醒新版本，方便一键升级，在纯离线活动现场绝不弹窗干扰。
+      安装后可完全断网使用；联网时后台温和提醒更新，离线现场绝不打扰。
     </p>
   </div>
 </template>
@@ -170,8 +157,8 @@ onMounted(async () => {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 
 .gala-dl-meta {
@@ -202,7 +189,6 @@ onMounted(async () => {
   color: var(--vp-c-text-2);
   background: var(--vp-c-bg-soft);
   border: 1px solid var(--vp-c-divider);
-  font-family: var(--vp-font-family-mono);
 }
 
 .gala-releases-all {
@@ -216,31 +202,68 @@ onMounted(async () => {
   text-decoration: underline;
 }
 
-.gala-dl-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.gala-dl-card {
+.gala-dl-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 20px;
-  border-radius: 18px;
+  gap: 12px;
+}
+
+.gala-dl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 20px;
+  border-radius: 16px;
   border: 1px solid var(--vp-c-divider);
   background: var(--gala-surface-card);
   transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.gala-dl-card:hover {
-  transform: translateY(-2px);
+.gala-dl-row:hover {
+  transform: translateY(-1px);
   border-color: var(--vp-c-brand-1);
 }
 
-.gala-dl-card.recommended {
+.gala-dl-row.recommended {
   border-color: var(--vp-c-brand-1);
-  box-shadow: 0 14px 36px rgba(184, 29, 72, 0.16);
+  background: linear-gradient(
+    135deg,
+    var(--vp-c-brand-soft) 0%,
+    var(--gala-surface-card) 60%
+  );
+  box-shadow: 0 12px 32px rgba(184, 29, 72, 0.14);
+}
+
+.dl-row-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dl-os-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  color: var(--vp-c-brand-1);
+}
+
+.dl-os-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.dl-row-info {
+  min-width: 0;
+  flex: 1;
 }
 
 .dl-title-row {
@@ -250,11 +273,12 @@ onMounted(async () => {
   gap: 8px;
 }
 
-.dl-card-head h3 {
+.dl-row-info h3 {
   margin: 0 !important;
   font-size: 16px;
   font-weight: 800;
   line-height: 1.3;
+  color: var(--vp-c-text-1);
 }
 
 .dl-arch {
@@ -280,97 +304,102 @@ onMounted(async () => {
   color: #fff8f5;
 }
 
-.dl-card-head p {
-  margin: 8px 0 0 !important;
+.dl-desc {
+  margin: 4px 0 6px !important;
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--vp-c-text-2);
 }
 
-.dl-file-box {
+.dl-file-meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--vp-c-bg-soft);
-  border: 1px solid var(--vp-c-divider);
-  min-width: 0;
+  font-size: 12px;
+  color: var(--vp-c-text-3);
 }
 
-.dl-file-box code {
+.dl-file-meta code {
   font-size: 11.5px;
-  background: transparent !important;
-  padding: 0 !important;
+  padding: 1px 6px !important;
+  border-radius: 5px;
+  background: var(--vp-c-bg-soft) !important;
   color: var(--vp-c-text-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-all;
 }
 
 .dl-size {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--vp-c-text-3);
+  white-space: nowrap;
+}
+
+.dl-row-action {
   flex-shrink: 0;
 }
 
-.dl-actions {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 8px;
-  margin-top: auto;
-}
-
-.dl-btn {
+.dl-btn-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 38px;
-  padding: 0 12px;
+  gap: 6px;
+  min-width: 128px;
+  height: 40px;
+  padding: 0 20px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   text-decoration: none !important;
   white-space: nowrap;
-  transition: transform 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
-}
-
-.dl-btn:hover {
-  transform: translateY(-1px);
-}
-
-.dl-btn-primary {
   background: linear-gradient(135deg, #f3c6b6 0%, #e49c87 100%);
   color: #2b0d12 !important;
+  box-shadow: 0 8px 20px rgba(243, 198, 182, 0.2);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+}
+
+.dl-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(243, 198, 182, 0.3);
 }
 
 :root:not(.dark) .dl-btn-primary {
   background: linear-gradient(135deg, #c81d4e 0%, #971439 100%);
   color: #fff8f5 !important;
+  box-shadow: 0 8px 20px rgba(184, 29, 72, 0.24);
 }
 
-.dl-btn-secondary {
-  border: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg-soft);
-  color: var(--vp-c-text-1) !important;
+:root:not(.dark) .dl-btn-primary:hover {
+  box-shadow: 0 10px 24px rgba(184, 29, 72, 0.34);
 }
 
-.dl-btn-secondary:hover {
-  border-color: var(--vp-c-brand-1);
-  color: var(--vp-c-brand-1) !important;
+.dl-btn-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 
 .gala-dl-note {
   margin: 14px 0 0 !important;
   font-size: 13px;
-  line-height: 1.65;
+  line-height: 1.6;
   color: var(--vp-c-text-3);
 }
 
-@media (max-width: 960px) {
-  .gala-dl-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 640px) {
+  .gala-dl-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .dl-row-main {
+    align-items: flex-start;
+  }
+
+  .dl-btn-primary {
+    width: 100%;
   }
 }
 </style>

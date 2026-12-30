@@ -25,86 +25,86 @@ const stageSlides: ScreenshotSlide[] = [
   {
     id: 'sphere',
     label: '3D 星河',
-    title: '3D 星河名片球体 · 震撼全场的开奖主舞台',
-    desc: '全场嘉宾的头像、姓名与部门汇聚成璀璨旋转的 3D 星海球体，一上大屏瞬间拉满年度盛典仪式感。',
+    title: '3D 星河名片球体',
+    desc: '嘉宾头像与姓名汇聚成旋转星海，一上大屏拉满盛典仪式感。',
     image: '/screenshots/stage-sphere.png',
     highlights: [
-      '支持 500~1,000 人同时汇聚星海，头像与姓名清晰灵动',
-      '右下角内置入场二维码，开奖高潮时可在主控台一键隐藏',
-      '内置背景音乐与开奖礼花音效，无需外网也能声画俱佳',
+      '支持千人同屏汇聚星海，头像姓名清晰灵动',
+      '内置入场二维码，开奖时可一键隐藏',
+      '自带背景音乐与礼花音效，离线也能声画俱佳',
     ],
     docLink: '/guide/stage-guide',
-    docLabel: '查看全部大屏视觉玩法',
+    docLabel: '查看全部大屏视觉',
   },
   {
     id: 'helix',
     label: '3D 双螺旋',
-    title: '3D 双螺旋星轨 · 科技感与动感兼备',
-    desc: '所有参与者名片沿双螺旋星轨盘旋上升，层次分明、律动十足，非常适合科技发布会、新品盛典与年轻化团队年会。',
+    title: '3D 双螺旋星轨',
+    desc: '参与者名片沿双螺旋盘旋上升，适合发布会与年轻化团队年会。',
     image: '/screenshots/stage-helix.png',
     highlights: [
-      '立体环绕视角，每一次转动都能看清嘉宾头像与幸运编号',
-      '可为不同奖项单独绑定视觉样式，也能现场一键随心切换',
-      '适配投影仪、电视墙与大型 LED 巨幕，全屏无黑边',
+      '立体环绕视角，头像与幸运编号一目了然',
+      '支持按奖项绑定视觉，也可现场随时切换',
+      '适配投影仪与 LED 巨幕，全屏无黑边',
     ],
     docLink: '/guide/stage-guide',
-    docLabel: '查看全部大屏视觉玩法',
+    docLabel: '查看全部大屏视觉',
   },
   {
     id: 'matrix',
     label: '3D 量子矩阵',
-    title: '3D 量子矩阵 · 宏大整齐的立体方阵',
-    desc: '全员名片化作多层悬浮的立体量子方阵，秩序感与气势感拉满，大团队、千人峰会亮相极具视觉冲击力。',
+    title: '3D 量子矩阵',
+    desc: '全员名片化作多层立体方阵，大团队与千人峰会气势十足。',
     image: '/screenshots/stage-matrix.png',
     highlights: [
-      '多层立体纵深排布，数百上千人同屏依然井然有序',
-      '点击「开始抽奖」即刻高速穿梭定格幸运得主',
-      '支持随时切换回 3D 星河或其他抽奖样式，全程无缝衔接',
+      '多层纵深排布，千人同屏依然井然有序',
+      '一键启动高速穿梭，瞬间定格幸运得主',
+      '支持与其他抽奖视觉无缝切换',
     ],
     docLink: '/guide/stage-guide',
-    docLabel: '查看全部大屏视觉玩法',
+    docLabel: '查看全部大屏视觉',
   },
   {
     id: 'slot',
     label: '霓虹老虎机',
-    title: '霓虹老虎机 · 悬念拉满的三栏幸运滚筒',
-    desc: '幸运编号、幸运得主与所属部门三栏同步飞速滚动，逐栏停顿揭晓，把全场屏息期待的悬念推向顶峰。',
+    title: '霓虹老虎机',
+    desc: '编号、姓名与部门三栏飞速滚动、逐栏停顿，悬念感拉满。',
     image: '/screenshots/stage-slot.png',
     highlights: [
-      '超大号字体展示头像、姓名与部门，后排观众也能一眼看清',
-      '特别适合特等奖、一等奖等单人逐个揭晓的重磅环节',
-      '搭配鼓点与礼花音效，仪式感直接拉满',
+      '超大号字体展示，后排观众也能一眼看清',
+      '适合特等奖、一等奖等单人重磅揭晓',
+      '搭配鼓点与礼花音效，仪式感十足',
     ],
     docLink: '/guide/stage-guide',
-    docLabel: '查看全部大屏视觉玩法',
+    docLabel: '查看全部大屏视觉',
   },
   {
     id: 'marquee',
     label: '炫光跑马灯',
-    title: '炫光跑马灯 · 经典热闹的逐格跳动抽奖墙',
-    desc: '高光光框在嘉宾头像卡片之间飞速跳动穿梭，随着节奏逐渐放缓最终定格中奖者，全场一起喊停气氛超热烈。',
+    title: '炫光跑马灯',
+    desc: '高光光框在头像墙间飞速跳动定格，节奏明快、气氛热烈。',
     image: '/screenshots/stage-marquee.png',
     highlights: [
-      '30 张精美头像名片同屏呈现，节奏明快、参与感极强',
-      '顶部可直接切换当前待抽奖项，操作直观顺手',
-      '非常适合部门团建、周年庆与热闹欢乐的晚宴聚会',
+      '30 张头像名片同屏呈现，全场互动感强',
+      '顶部快捷切换待抽奖项，操盘直观顺手',
+      '适合部门团建、周年庆与晚宴聚会',
     ],
     docLink: '/guide/stage-guide',
-    docLabel: '查看全部大屏视觉玩法',
+    docLabel: '查看全部大屏视觉',
   },
   {
     id: 'wheel',
     label: '幸运大转盘',
-    title: '幸运大转盘 · 经典直观的指针抽奖',
-    desc: '经典大转盘搭配玫瑰香槟金质感，指针飞转停驻揭晓幸运儿，门店大促、客户答谢、小型聚会一眼就懂。',
+    title: '幸运大转盘',
+    desc: '经典大转盘搭配香槟金质感，门店大促与答谢会一眼就懂。',
     image: '/screenshots/stage-wheel.png',
     highlights: [
-      '老少皆宜的经典转盘形式，现场观众零理解门槛',
-      '画面简洁大气，自动随当前盛典主题皮肤更换配色',
-      '结果全程公平随机，公正透明无暗箱',
+      '经典转盘形式，观众零理解门槛',
+      '配色随当前盛典主题皮肤自动切换',
+      '全程公平随机，公正透明',
     ],
     docLink: '/guide/stage-guide',
-    docLabel: '查看全部大屏视觉玩法',
+    docLabel: '查看全部大屏视觉',
   },
 ]
 
@@ -112,72 +112,72 @@ const consoleSlides: ScreenshotSlide[] = [
   {
     id: 'raffle',
     label: '奖项与开奖',
-    title: '演播级导播主控台 · 一屏掌控全场大屏',
-    desc: '专为活动主持人和行政策划设计：中栏管理各级奖项与开奖进度，右侧自带「大屏显示与遥控」面板，随时切换视觉样式、显示隐藏二维码或控制音乐，绝不手忙脚乱。',
+    title: '演播级导播主控台',
+    desc: '中栏管奖项进度，右侧遥控大屏视觉、二维码与音乐，一屏掌控全场。',
     image: '/screenshots/console-raffle.png',
     highlights: [
-      '支持上传奖品实物图，清晰记录每个奖项的已抽进度（如 1/3）',
-      '右侧遥控栏一键切换 6 大抽奖视觉、倒计时及大屏显示元素',
-      '支持「一键投放扩展屏大屏」，主屏操盘、大屏纯净展示互不干扰',
+      '支持上传奖品图，实时记录各奖项已抽进度',
+      '右侧一键切换 6 大视觉、倒计时与大屏元素',
+      '一键投放扩展屏，主屏操盘与大屏展示互不干扰',
     ],
     docLink: '/guide/console-guide',
-    docLabel: '查看导播台操作手册',
+    docLabel: '查看导播台手册',
   },
   {
     id: 'roster',
     label: '名单与审核',
-    title: 'Excel 一键导入 + 现场扫码入场双通道',
-    desc: '既可以在活动前直接导入 Excel 员工名单，也可以让现场嘉宾扫码自助入场；支持免审核直接入池、人工审核把关与入场口令保护。',
+    title: 'Excel 导入 + 扫码入场',
+    desc: '支持提前导入员工名单或现场扫码入池，可选免审、人工审核或口令保护。',
     image: '/screenshots/console-roster.png',
     highlights: [
-      '内置标准 Excel 模板一键下载，数百上千人名单瞬间导入',
-      '支持随时手动补录领导或特邀嘉宾，随时修改姓名、部门与权重',
-      '支持按姓名、幸运编号或分组快速查找，异常账号一键移出',
+      '内置 Excel 模板，千人名单一键导入',
+      '随时补录嘉宾，修改姓名、部门与中奖权重',
+      '支持按姓名/编号快搜，异常账号一键移出',
     ],
     docLink: '/guide/console-guide',
-    docLabel: '了解名单与入场管理',
+    docLabel: '了解名单管理',
   },
   {
     id: 'games',
     label: '互动游戏切场',
-    title: '6 款暖场互动游戏 · 一键切换燃爆全场',
-    desc: '一站到底、红蓝大拔河、弹幕与福袋雨、疯狂数钞票、心有灵犀、马赛克揭秘，所有暖场游戏集中在这里统一发题、开赛与结算。',
+    title: '6 款暖场游戏一键切场',
+    desc: '拔河、答题、弹幕福袋雨等 6 款游戏集中发题、开赛与结算。',
     image: '/screenshots/console-games.png',
     highlights: [
-      '红蓝拔河获胜队伍可自动获得双倍抽奖概率，游戏与抽奖深度联动',
-      '一站到底答对留下的幸存者，可直接作为专属大奖的抽奖名单',
-      '顶部随时可「切回 3D 星河主舞台」，控场行云流水',
+      '红蓝拔河胜方自动享双倍抽奖权重',
+      '一站到底幸存者可直接作为专属大奖奖池',
+      '顶部随时一键切回 3D 星河主舞台',
     ],
     docLink: '/games/interactive-games',
-    docLabel: '查看 6 款游戏玩法指南',
+    docLabel: '查看 6 款游戏指南',
   },
   {
     id: 'ops',
     label: '防伪核销与快照',
-    title: '6 位防伪码核销台 + 意外断电一键恢复',
-    desc: '领奖台输入中奖人手机上的 6 位防伪码即可完成核销发奖，杜绝截图冒领与重复领取；每次开奖自动存档，万一现场断电重启也能一键回到原状态。',
+    title: '6 位防伪核销 + 断电恢复',
+    desc: '凭手机 6 位动态码核销防冒领；每次开奖自动存档，意外断电一键还原。',
     image: '/screenshots/console-ops.png',
     highlights: [
-      '实时统计待核销与已核销进度，核销后中奖人手机立即变更为已领奖',
-      '支持按姓名、幸运编号或 6 位核销码秒速查找核验',
-      '右上角「断电快照恢复」自动保存历史节点，突发状况从容应对',
+      '实时统计核销进度，核销后手机端同步变更为已领奖',
+      '按姓名、编号或 6 位码秒速查找核验',
+      '自动保存历史快照，突发断电从容恢复',
     ],
     docLink: '/ops/stress-test-and-export',
-    docLabel: '查看断电恢复与复盘导出',
+    docLabel: '查看恢复与导出',
   },
   {
     id: 'studio',
     label: '品牌换肤与定制',
-    title: '品牌 Logo、背景图、音乐与敏感词全定制',
-    desc: '无需懂设计，在自定义中心直接上传企业 Logo、活动主视觉背景图、专属背景音乐与开奖礼花音效，还能一键切换 3 套高级盛典皮肤。',
+    title: 'Logo、背景与音效全定制',
+    desc: '上传企业 Logo、主视觉背景与专属音效，一键切换 3 套盛典皮肤。',
     image: '/screenshots/console-studio.png',
     highlights: [
-      '大屏背景支持自由调节暗幕透明度，兼顾主视觉美观与文字清晰',
-      '可上传自己的背景音乐、开奖礼花声与游戏提示音，保存即生效',
-      '支持添加本场屏蔽词，自动过滤观众发送的不雅弹幕与昵称',
+      '支持调节背景暗幕透明度，兼顾美观与清晰',
+      '自定义背景音乐、礼花声与游戏音效，保存即生效',
+      '内置屏蔽词过滤，自动拦截不雅弹幕与昵称',
     ],
     docLink: '/guide/custom-studio',
-    docLabel: '查看品牌与视觉定制指南',
+    docLabel: '查看品牌定制指南',
   },
 ]
 
@@ -185,25 +185,25 @@ const countdownShots = [
   {
     tag: '活动开场',
     title: '盛典即将启幕',
-    desc: '开场前全场齐声倒数，星光粒子汇聚，瞬间收拢全场注意力。',
+    desc: '全场齐声倒数，星光粒子汇聚，瞬间收拢注意力。',
     image: '/screenshots/stage-countdown-opening.png',
   },
   {
     tag: '跨年高潮',
     title: '跨年时刻倒计时',
-    desc: '零点跨年、周年庆启动、新品发布关键时刻，大屏同步震撼读秒。',
+    desc: '零点跨年、周年庆或新品发布，大屏同步震撼读秒。',
     image: '/screenshots/stage-countdown-newyear.png',
   },
   {
     tag: '中场提示',
-    title: '中场休息 · 精彩继续',
-    desc: '茶歇或中场休息倒计时结束，自动绽放礼花温和提醒嘉宾回座。',
+    title: '中场休息倒计时',
+    desc: '茶歇倒计时结束自动绽放礼花，温和提醒嘉宾回座。',
     image: '/screenshots/stage-countdown-break.png',
   },
   {
     tag: '圆满落幕',
     title: '烟花祝福结束语',
-    desc: '倒计时归零瞬间漫天烟花绽放，呈现「新年快乐！」等定制祝福语。',
+    desc: '归零瞬间漫天烟花绽放，定格专属定制祝福语。',
     image: '/screenshots/stage-countdown-finale.png',
   },
 ]
@@ -214,22 +214,22 @@ const themeSkins: Record<
 > = {
   crimson: {
     name: '绛红丝绒 · 摩登晚宴',
-    tag: '默认盛典风格 · 企业年会 / 答谢晚宴',
-    desc: '深邃丝绒酒红融合玫瑰香槟金微光，热烈大气又不失高级质感，最适合公司年会、周年盛典与客户答谢宴。',
+    tag: '默认风格 · 企业年会 / 晚宴',
+    desc: '丝绒酒红融合玫瑰香槟金，大气热烈，适合年会与答谢宴。',
     image: '/screenshots/stage-sphere.png',
     swatches: ['#14070b', '#c81d4e', '#f3c6b6'],
   },
   aurora: {
     name: '暗夜极光 · 赛博盛典',
-    tag: '科技先锋风格 · 发布会 / 峰会论坛',
-    desc: '深空玄黑搭配极光青与电光紫氛围光晕，前卫炫酷，契合科技新品发布会、行业峰会与创意嘉年华。',
+    tag: '科技先锋 · 发布会 / 峰会',
+    desc: '深空玄黑搭配极光青紫光晕，契合科技发布会与行业峰会。',
     image: '/screenshots/stage-theme-aurora.png',
     swatches: ['#090d1a', '#38bdf8', '#a855f7'],
   },
   liquid: {
     name: '液态钛银 · 空间玻璃',
-    tag: '极简商务风格 · 品牌沙龙 / 高端酒会',
-    desc: '冷冽石墨底色辅以液态银白与冰蓝光晕，克制雅致，适合高端品牌沙龙、投融资峰会与商务闭门宴。',
+    tag: '极简商务 · 沙龙 / 酒会',
+    desc: '冷冽石墨底色配液态银白光晕，克制雅致，适合商务沙龙。',
     image: '/screenshots/stage-theme-titanium.png',
     swatches: ['#0b1015', '#94a3b8', '#e2e8f0'],
   },
@@ -239,74 +239,74 @@ const sixGames = [
   {
     badge: '游戏 01',
     name: '一站到底 · 知识淘汰赛',
-    desc: '大屏出题、全场手机限时抢答，答错自动淘汰，坚持到最后的学霸可直接抽取专属王者大奖。',
+    desc: '大屏出题、手机限时抢答，答错淘汰，最终幸存者可抽专属大奖。',
   },
   {
     badge: '游戏 02',
     name: '红蓝阵营大拔河',
-    desc: '全场自动分成红蓝两队，手机疯狂点击蓄力拉扯大屏拔河绳，获胜队伍全员抽奖中奖概率直接翻倍！',
+    desc: '全场分队拼手速拉绳，获胜阵营全员抽奖概率直接翻倍。',
   },
   {
     badge: '游戏 03',
-    name: '星光弹幕墙 & 天降福袋雨',
-    desc: '观众发送祝福弹幕直上巨幕，满屏福袋雨限时开抢，主持人还能随时一键「定格弹幕抽锦鲤」。',
+    name: '星光弹幕墙 & 福袋雨',
+    desc: '祝福弹幕直上巨幕，限时狂抢福袋雨，支持一键定格抽锦鲤。',
   },
   {
     badge: '游戏 04',
     name: '疯狂数钞票 · 迎财神',
-    desc: '手指滑屏拼手速数钞票，大屏实时滚动手速王排行榜，还支持先跑预选赛再让前几名展开巅峰决赛。',
+    desc: '滑屏拼手速数钞票，大屏实时冲榜，支持预选赛与巅峰决赛。',
   },
   {
     badge: '游戏 05',
     name: '心有灵犀 · 多数派挑战',
-    desc: '围绕趣味话题全场投票，揭晓最默契的大多数，同时趣味点名「特立独行」少数派，瞬间笑翻全场。',
+    desc: '趣味话题全场投票，揭晓最默契多数派，趣味点名少数派。',
   },
   {
     badge: '游戏 06',
     name: '马赛克大揭秘',
-    desc: '可上传公司产品图、团建合照或高管童年照，画面从模糊到清晰逐步揭晓，猜中越快得分越高。',
+    desc: '上传产品图或团建合照，画面由模糊变清晰，越快猜中得分越高。',
   },
 ]
 
 const trustHighlights = [
   {
     metric: '0 外网依赖',
-    title: '酒店没网照常稳稳开奖',
-    desc: '所有功能都在你自己的电脑里独立运行，不依赖酒店外网、不担心网络卡顿或平台限流，只要连上现场 Wi-Fi 就能畅快开玩。',
+    title: '断网照常稳稳开奖',
+    desc: '本地电脑独立运行，连上现场局域网即可开玩，告别卡顿与限流。',
   },
   {
     metric: '扫码即用',
-    title: '免下载 App · 锁屏不掉资格',
-    desc: '观众用手机相机或微信一扫即入，还能上传自拍头像上大屏；中途手机锁屏、切出去回微信，抽奖资格依然稳稳保留。',
+    title: '免装 App · 锁屏不掉线',
+    desc: '微信/相机一扫即入，支持上传头像上大屏，中途锁屏仍保留资格。',
   },
   {
     metric: '防伪核销',
-    title: '大屏隐私保护 · 杜绝截图冒领',
-    desc: '大屏公布中奖时自动隐藏敏感信息与领奖码，6 位动态防伪核销码只发到中奖人本人手机，领奖台扫码/输码一次核销。',
+    title: '隐私保护 · 杜绝冒领',
+    desc: '大屏隐藏领奖码，6 位动态码仅发至本人手机，一次核销防截图。',
   },
   {
     metric: '断电兜底',
-    title: '自动存档 · 会后一键出表',
-    desc: '每次开奖和发奖都会自动保存进度，万一现场意外断电也能一键恢复；活动结束一键导出完整 Excel 领奖报表，轻松交差。',
+    title: '自动存档 · 一键出表',
+    desc: '开奖自动保存快照，断电可一键恢复，会后一键导出 Excel 报表。',
   },
 ]
 
 const useScenarios = [
   {
-    title: '企业年会与答谢晚宴',
-    desc: '3D 星河大屏 + 6 款暖场互动 + 员工 Excel 白名单导入，500~1,000 人大场面轻松控场。',
+    title: '企业年会与晚宴',
+    desc: '3D 星河大屏 + 暖场游戏 + Excel 导入，千人现场轻松控场。',
   },
   {
-    title: '门店大促与商场周年庆',
-    desc: '支持扫码人工审核小票入池、幸运大转盘视觉与防截图动态核销码，领奖安全不出错。',
+    title: '门店大促与周年庆',
+    desc: '支持扫码审核入池、幸运大转盘与动态防伪核销，发奖不出错。',
   },
   {
-    title: '跨年派对与新品发布会',
-    desc: '专属跨年/开场仪式倒计时与烟花结束语，搭配暗夜极光皮肤与自定义企业 Logo，格调拉满。',
+    title: '跨年与新品发布会',
+    desc: '仪式倒计时与烟花结束语，搭配极光皮肤与自定义企业 Logo。',
   },
   {
-    title: '团队团建与婚宴派对',
-    desc: '免费下载、一台笔记本 + 普通路由器就能开场，拍照上传头像上大屏，人人都是主角。',
+    title: '团队团建与派对',
+    desc: '免费下载，一台笔记本配路由器即开即玩，上传头像人人是主角。',
   },
 ]
 
@@ -326,20 +326,18 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
         <div class="hero-copy">
           <div class="hero-pill">
             <span class="pill-dot" />
-            <span>无需外网 · 免费使用 · 专治大型活动冷场与卡顿</span>
+            <span>无需外网 · 免费使用 · 稳撑千人现场</span>
           </div>
 
           <h1 class="hero-title">
             <span class="title-gradient">星河抽奖</span>
             <br />
-            让每一场盛典都惊艳全场
+            让每一场盛典惊艳全场
           </h1>
 
           <p class="hero-subtitle">
-            专为企业年会、品牌发布会、门店大促与千人盛典打造的大屏互动抽奖工具。
-            只需<strong>一台普通笔记本电脑</strong>，哪怕会场完全断外网，也能稳定承载
-            <strong>500~1,000 人</strong>同步扫码上大屏，畅玩 <strong>6 大炫酷抽奖视觉</strong>、
-            <strong>仪式感倒计时烟花</strong>与 <strong>6 款暖场互动游戏</strong>，从入场到防伪领奖一站搞定。
+            一台电脑、无需外网，即可稳定承载 <strong>500~1,000 人</strong>扫码互动。
+            内置 <strong>6 大抽奖视觉</strong>、<strong>仪式倒计时烟花</strong>与 <strong>6 款暖场游戏</strong>，从入场到防伪领奖一站搞定。
           </p>
 
           <div class="hero-actions">
@@ -398,7 +396,7 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
               class="phone-hero-img"
             />
           </div>
-          <p class="visual-hint">提示：页面中所有软件实拍截图均可点击放大查看高清细节</p>
+          <p class="visual-hint">点击任意实拍截图可放大查看高清细节</p>
         </div>
       </div>
     </section>
@@ -408,9 +406,9 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
       <div class="container">
         <div class="section-header">
           <span class="section-eyebrow">REAL PRODUCT SHOWCASE</span>
-          <h2 class="section-title">真实界面一览 · 电脑控场、大屏炫目、手机秒玩</h2>
+          <h2 class="section-title">三端实景一览 · 控场、大屏、手机协同</h2>
           <p class="section-desc">
-            以下全部画面均为软件真实运行截图——主持人在电脑前轻松操盘，外接大屏纯净呈现视觉盛宴，观众拿出手机扫一扫就能加入狂欢。
+            以下均为真实运行截图：电脑轻松控场，大屏纯净炫目，观众扫码秒玩。
           </p>
         </div>
 
@@ -529,8 +527,8 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
                 alt="手机端实拍：免安装扫码入池与头像上传"
                 data-zoomable
               />
-              <h4>扫码秒入场 · 传头像上大屏</h4>
-              <p>无需下载 App、无需关注公众号，填写姓名即可进入奖池，还能随手上传自拍头像直上大屏星海。</p>
+              <h4>扫码入场 · 传头像上大屏</h4>
+              <p>免装 App，填姓名即入池，支持上传自拍头像直上大屏。</p>
             </div>
 
             <div class="mobile-trio-card">
@@ -540,8 +538,8 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
                 alt="手机端实拍：互动大厅、发祝福弹幕与随时修改资料"
                 data-zoomable
               />
-              <h4>随时发祝福弹幕 · 随时改资料</h4>
-              <p>入池后获得专属幸运编号与红蓝阵营身份，随时给大屏发祝福弹幕；填错名字也能点「改资料」即时更正。</p>
+              <h4>发祝福弹幕 · 随时改资料</h4>
+              <p>获取专属编号与阵营身份，随时发祝福弹幕或更正姓名信息。</p>
             </div>
 
             <div class="mobile-trio-card">
@@ -551,8 +549,8 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
                 alt="手机端实拍：一站到底淘汰赛实时答题界面"
                 data-zoomable
               />
-              <h4>自动变身游戏手柄 &amp; 领奖凭证</h4>
-              <p>主持人开启任意暖场游戏，手机自动秒变答题器、拔河手柄或抢福袋界面；中奖后第一时间收到专属防伪领奖码。</p>
+              <h4>秒变游戏手柄 &amp; 防伪领奖</h4>
+              <p>游戏开赛自动切换答题/拔河界面，中奖即时收到 6 位防伪领奖码。</p>
             </div>
           </div>
 
@@ -570,9 +568,9 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
       <div class="container">
         <div class="section-header">
           <span class="section-eyebrow">CEREMONY COUNTDOWN &amp; FIREWORKS</span>
-          <h2 class="section-title">仪式感时刻倒计时 · 归零绽放漫天烟花</h2>
+          <h2 class="section-title">仪式感倒计时 · 归零绽放烟花</h2>
           <p class="section-desc">
-            无论是盛典开场、跨年零点倒数，还是中场休息提醒回座，只需在导播台一键切换「时刻倒计时」，就能让全场共同定格难忘瞬间。
+            开场、跨年、中场休息一键切换倒计时，归零瞬间绽放漫天烟花。
           </p>
         </div>
 
@@ -596,9 +594,9 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
       <div class="container">
         <div class="section-header">
           <span class="section-eyebrow">CEREMONY THEME SKINS</span>
-          <h2 class="section-title">3 套高级盛典皮肤 · 一键秒换全场格调</h2>
+          <h2 class="section-title">3 套盛典皮肤 · 一键实时换肤</h2>
           <p class="section-desc">
-            在导播台点一下即可为正在投影的大屏实时换肤，无需重启、无需刷新；还可以上传自己的企业 Logo、主视觉背景图和专属音乐。
+            大屏实时换肤无需刷新，同时支持自定义企业 Logo、背景图与专属音效。
           </p>
         </div>
 
@@ -650,9 +648,9 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
       <div class="container">
         <div class="section-header">
           <span class="section-eyebrow">INTERACTIVE WARM-UP GAMES</span>
-          <h2 class="section-title">6 款全场暖场互动游戏 · 彻底告别冷场</h2>
+          <h2 class="section-title">6 款暖场互动游戏 · 全场不冷场</h2>
           <p class="section-desc">
-            别让观众只在开奖那 10 秒才抬头看屏幕！内置 6 款人人都能立刻上手的大屏互动游戏，玩游戏赢双倍中奖概率、拼手速抢福袋，全场嗨翻天。
+            内置 6 款大屏扫码游戏，玩游戏赢双倍中奖概率、拼手速抢福袋。
           </p>
         </div>
 
@@ -690,9 +688,9 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
       <div class="container">
         <div class="section-header">
           <span class="section-eyebrow">BUILT FOR PEACE OF MIND</span>
-          <h2 class="section-title">为什么活动主办方都放心选择星河抽奖？</h2>
+          <h2 class="section-title">稳稳撑住每一场重要活动</h2>
           <p class="section-desc">
-            每一处细节都围绕「现场绝不出岔子」打磨，让行政、HR、主持人和活动策划从容hold住每一场重要活动。
+            从离线运行到断电兜底，为现场零失误打磨每一处细节。
           </p>
         </div>
 
@@ -717,9 +715,9 @@ const currentSkin = computed(() => themeSkins[activeSkin.value])
         <!-- 底部行动号召卡片 -->
         <div class="cta-banner">
           <div class="cta-copy">
-            <h2>准备好点亮你的下一场活动了吗？</h2>
+            <h2>点亮你的下一场活动</h2>
             <p>
-              支持苹果 Mac 与 Windows 电脑，双击安装即可直接打开使用，无需任何复杂配置。现在就下载体验，5 分钟就能跑通整套流程！
+              支持 Mac 与 Windows，双击安装即用，5 分钟跑通全场流程。
             </p>
           </div>
           <div class="cta-actions">

@@ -5,7 +5,7 @@ export default defineConfig({
   title: '星河抽奖',
   titleTemplate: ':title | 星河抽奖',
   description:
-    '无需外网、零费用、一台电脑即可撑起 500~1,000 人现场的盛典大屏抽奖与暖场互动工具，内置 6 大炫酷抽奖视觉、仪式感倒计时烟花与 6 款全场互动游戏。',
+    '无需外网、免费好用的现场大屏抽奖与互动工具，单台电脑稳撑千人盛典。',
   base: '/',
   cleanUrls: true,
   lastUpdated: true,
@@ -22,7 +22,7 @@ export default defineConfig({
       {
         property: 'og:description',
         content:
-          '一台电脑即可稳定承载 500~1,000 人扫码抽奖、玩转 6 款暖场游戏与 6 大炫酷大屏视觉，酒店断外网也能稳稳办好每一场盛典。',
+          '无需外网、免费好用。单台电脑稳撑千人扫码抽奖，内置 6 大视觉与 6 款暖场互动游戏。',
       },
     ],
   ],
@@ -136,7 +136,7 @@ export default defineConfig({
     },
 
     footer: {
-      message: '星河抽奖 · 无需外网 · 免费好用的现场大屏抽奖与暖场互动工具',
+      message: '星河抽奖 · 无需外网的现场大屏抽奖与互动工具',
       copyright: 'Copyright © 2026 星河抽奖',
     },
   },
