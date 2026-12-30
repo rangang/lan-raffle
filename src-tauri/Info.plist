@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- NOTE: CFBundleName 必须与磁盘上的 XingHeRaffle.app 同名，macOS Finder 才会启用 InfoPlist.strings 本地化显示名 -->
+  <key>CFBundleName</key>
+  <string>XingHeRaffle</string>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>zh_CN</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>zh-Hans</string>
+    <string>zh_CN</string>
+    <string>en</string>
+  </array>
+  <key>LSHasLocalizedDisplayName</key>
+  <true/>
+</dict>
+</plist>

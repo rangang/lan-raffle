@@ -1,0 +1,3 @@
+/* macOS 英文系统环境同样显示品牌中文名，保持界面一致 */
+CFBundleDisplayName = "星河抽奖";
+CFBundleName = "星河抽奖";

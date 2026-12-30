@@ -1,0 +1,3 @@
+/* macOS 简体中文应用名称本地化（用于访达、启动台、程序坞与菜单栏） */
+CFBundleDisplayName = "星河抽奖";
+CFBundleName = "星河抽奖";

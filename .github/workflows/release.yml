@@ -125,8 +125,9 @@ jobs:
           mkdir -p src-tauri/binaries
           TARGET_TRIPLE="${{ matrix.target }}"
           BIN_EXT="${{ matrix.ext }}"
+          # NOTE: 仅在 Linux 上使用 --strip；macOS 上 PyInstaller 已处理 Mach-O 签名，strip 会破坏 ad-hoc 签名
           STRIP_FLAG=""
-          if [[ -z "${BIN_EXT}" ]]; then
+          if [[ "${TARGET_TRIPLE}" == *"linux"* ]]; then
             STRIP_FLAG="--strip"
           fi
           pyinstaller \
@@ -201,6 +202,10 @@ jobs:
             - **macOS (Apple Silicon)**：下载 `*_aarch64.dmg`
             - **macOS (Intel)**：下载 `*_x64.dmg`
             - **Windows (x64)**：下载 `*_x64-setup.exe` 或 `*_x64_en-US.msi`
+            - **macOS 首次打开提示「已损坏，无法打开」**：由于本软件为免费开源分发、暂未购买 Apple 开发者公证，浏览器下载的安装包会被 macOS 标记隔离属性。将应用拖入「应用程序」文件夹后，打开 **终端（Terminal）** 执行一次以下命令即可正常打开：
+              ```bash
+              xattr -cr /Applications/XingHeRaffle.app
+              ```
             - 已安装旧版本的桌面客户端可在导播台「运维与设置 -> 软件版本与自动更新」中一键在线升级并自动重启。
           releaseDraft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft == 'true' || false }}
           prerelease: false

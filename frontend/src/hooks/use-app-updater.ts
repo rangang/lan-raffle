@@ -5,7 +5,7 @@ export const LATEST_RELEASE_PAGE_URL = 'https://github.com/rangang/lan-raffle/re
 export const ACCELERATED_MANIFEST_URL = 'https://dl-raffle.ggbbx.cn/latest.json'
 
 const GITHUB_LATEST_RELEASE_API = 'https://api.github.com/repos/rangang/lan-raffle/releases/latest'
-const DEFAULT_FALLBACK_VERSION = '1.1.1'
+const DEFAULT_FALLBACK_VERSION = '1.1.2'
 const GITHUB_FETCH_TIMEOUT_MS = 8000
 
 /**

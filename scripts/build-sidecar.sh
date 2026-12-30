@@ -49,7 +49,8 @@ mkdir -p "${BINARIES_DIR}" "${BUILD_WORK_DIR}" "${SPEC_DIR}"
 echo "[Sidecar] 开始使用 PyInstaller 打包单文件后端（目标平台：${TARGET_TRIPLE}）..."
 
 STRIP_ARGS=()
-if [[ "${TARGET_TRIPLE}" != *"windows"* ]]; then
+# NOTE: 仅在 Linux 上使用 --strip；macOS 上 strip 会破坏 PyInstaller Mach-O ad-hoc 代码签名
+if [[ "${TARGET_TRIPLE}" == *"linux"* ]]; then
   STRIP_ARGS+=(--strip)
 fi
 
